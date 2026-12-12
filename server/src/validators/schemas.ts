@@ -105,3 +105,18 @@ export const exportRequestSchema = z.object({
 export const documentIdSchema = z.object({
   documentId: z.string().min(8).max(64),
 });
+
+export const createTemplateSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a template name.').max(80, 'Template name must be 80 characters or less.'),
+  config: layoutConfigSchema,
+});
+
+export const updateTemplateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Enter a template name.')
+    .max(80, 'Template name must be 80 characters or less.')
+    .optional(),
+  config: layoutConfigSchema.optional(),
+});

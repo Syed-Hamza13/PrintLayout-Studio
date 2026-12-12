@@ -66,6 +66,14 @@ export async function documentInfo(req: Request, res: Response): Promise<void> {
   res.json({ document: doc.info });
 }
 
+export async function documentFile(req: Request, res: Response): Promise<void> {
+  const doc = requireDocument(req.params.documentId);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${sanitizeFileName(doc.info.fileName)}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(doc.path);
+}
+
 export async function deleteDocument(req: Request, res: Response): Promise<void> {
   const removed = forgetDocument(req.params.documentId);
   if (!removed) throw notFound('That document was already removed.');

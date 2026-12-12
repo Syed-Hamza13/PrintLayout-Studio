@@ -3,6 +3,7 @@ import {
   blankPagesNeeded,
   bookletPageOrder,
   buildBookletSheets,
+  buildFoldedBookLeaves,
   buildPlan,
   buildPrintInstructions,
   computeMarks,
@@ -463,5 +464,53 @@ describe('copies per sheet', () => {
     expect(guides).toHaveLength(1);
     expect(guides[0]).toMatchObject({ y1: expect.any(Number), y2: expect.any(Number) });
     expect(marks.lines.length - guides.length).toBe(0);
+  });
+});
+
+describe('folded book preview leaves', () => {
+  it('simulates 32-page 4-per-side folded quarto into sequential book pages 1..32 with upright orientation', () => {
+    const cfg = config({
+      booklet: booklet({ autoSignature: true, signatureSize: 0, pagesPerSide: 4, sheetStyle: 'fold' }),
+      duplex: { ...defaultConfig().duplex, enabled: true, flip: 'short-edge' },
+    });
+    const plan = buildPlan(fakeDocument(32), cfg);
+    const leaves = buildFoldedBookLeaves(plan, cfg);
+
+    expect(leaves).toHaveLength(16);
+    const flatPages = leaves.flatMap((leaf) => [leaf.recto.sourcePage, leaf.verso.sourcePage]);
+    expect(flatPages).toEqual(Array.from({ length: 32 }, (_, i) => i + 1));
+    expect(leaves.every((leaf) => leaf.recto.rotation === 0 && leaf.verso.rotation === 0)).toBe(true);
+    expect(leaves[0].recto.sheetNumber).toBe(1);
+    expect(leaves[4].recto.sheetNumber).toBe(2);
+  });
+
+  it('simulates 2-per-side, 8-per-side octavo, cut-and-nest, and RTL binding into exact reading order', () => {
+    const twoPerSide = config({ booklet: booklet({ autoSignature: true, pagesPerSide: 2 }) });
+    const twoLeaves = buildFoldedBookLeaves(buildPlan(fakeDocument(8), twoPerSide), twoPerSide);
+    expect(twoLeaves.flatMap((l) => [l.recto.sourcePage, l.verso.sourcePage])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+
+    const octavo = config({
+      sheet: { presetId: 'A4', orientation: 'landscape' },
+      booklet: booklet({ autoSignature: true, pagesPerSide: 8, sheetStyle: 'fold' }),
+    });
+    const octavoLeaves = buildFoldedBookLeaves(buildPlan(fakeDocument(16), octavo), octavo);
+    expect(octavoLeaves.flatMap((l) => [l.recto.sourcePage, l.verso.sourcePage])).toEqual(
+      Array.from({ length: 16 }, (_, i) => i + 1),
+    );
+    expect(octavoLeaves.every((l) => l.recto.rotation === 0 && l.verso.rotation === 0)).toBe(true);
+
+    const cutNest = config({
+      booklet: booklet({ autoSignature: false, signatureSize: 16, pagesPerSide: 4, sheetStyle: 'cut-nest' }),
+    });
+    const nestLeaves = buildFoldedBookLeaves(buildPlan(fakeDocument(16), cutNest), cutNest);
+    expect(nestLeaves.flatMap((l) => [l.recto.sourcePage, l.verso.sourcePage])).toEqual(
+      Array.from({ length: 16 }, (_, i) => i + 1),
+    );
+
+    const rtl = config({
+      booklet: booklet({ autoSignature: true, pagesPerSide: 4, sheetStyle: 'fold', binding: 'right' }),
+    });
+    const rtlLeaves = buildFoldedBookLeaves(buildPlan(fakeDocument(8), rtl), rtl);
+    expect(rtlLeaves.flatMap((l) => [l.recto.sourcePage, l.verso.sourcePage])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 });

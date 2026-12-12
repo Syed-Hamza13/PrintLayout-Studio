@@ -15,6 +15,12 @@ import {
 } from '@printlayout/shared';
 import { exportImposedPdf } from '../src/services/export/exporter.js';
 import { inspectPdf } from '../src/services/pdf/inspect.js';
+import {
+  createTemplate,
+  deleteTemplate,
+  listTemplates,
+  updateTemplate,
+} from '../src/services/templates/template-store.js';
 
 let dir: string;
 
@@ -330,5 +336,37 @@ describe('exporting nested booklets and duplicate forms', () => {
     expect(result.plan.sheets[0].front.pages.map((p) => p.sourcePage)).toEqual([1, 2, 1, 2]);
     expect(result.plan.grid.forms).toHaveLength(2);
     expect(result.buffer.length).toBeGreaterThan(0);
+  });
+});
+
+describe('JSON template store', () => {
+  it('saves, lists, updates, and deletes named layout templates on disk', () => {
+    const storeFile = join(dir, 'templates.json');
+    expect(listTemplates(storeFile)).toEqual([]);
+
+    const cfg = config({ mode: 'booklet', booklet: { ...defaultConfig().booklet, pagesPerSide: 4 } });
+    const created = createTemplate('8-Page Quarto A4', cfg, storeFile);
+    expect(created.name).toBe('8-Page Quarto A4');
+    expect(listTemplates(storeFile)).toHaveLength(1);
+
+    const updated = updateTemplate(
+      created.id,
+      { name: 'Quarto A4 Updated', config: { ...cfg, copiesPerSheet: 2 } },
+      storeFile,
+    );
+    expect(updated?.name).toBe('Quarto A4 Updated');
+    expect(updated?.config.copiesPerSheet).toBe(2);
+
+    expect(deleteTemplate(created.id, storeFile)).toBe(true);
+    expect(deleteTemplate(created.id, storeFile)).toBe(false);
+    expect(listTemplates(storeFile)).toEqual([]);
+  });
+
+  it('keeps templates sorted most-recently-updated first across reloads', () => {
+    const storeFile = join(dir, 'templates-order.json');
+    const first = createTemplate('First', config(), storeFile);
+    const second = createTemplate('Second', config({ mode: 'booklet' }), storeFile);
+    const list = listTemplates(storeFile);
+    expect(list.map((item) => item.id)).toEqual([second.id, first.id]);
   });
 });

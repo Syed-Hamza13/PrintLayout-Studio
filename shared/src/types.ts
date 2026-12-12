@@ -257,3 +257,11 @@ export interface ExportRequest {
   scope: ExportScope;
   fileName?: string;
 }
+
+export interface LayoutTemplate {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  config: LayoutConfig;
+}

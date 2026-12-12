@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import type { LayoutTemplate } from '@printlayout/shared';
 import { useConfig } from './hooks/use-config';
 import { useDocument } from './hooks/use-document';
 import { usePlan } from './hooks/use-plan';
+import { useTemplates } from './hooks/use-templates';
 import { useThumbnails } from './hooks/use-thumbnails';
 import { TopBar } from './components/layout/TopBar';
 import { UploadDropzone } from './components/upload/UploadDropzone';
 import { DocumentCard } from './components/document/DocumentCard';
 import { SettingsSidebar, describeConfig } from './components/settings/SettingsSidebar';
 import { PreviewWorkspace } from './components/preview/PreviewWorkspace';
+import { BookletPreviewModal } from './components/preview/BookletPreviewModal';
 import { ExportPanel } from './components/export/ExportPanel';
 import { AboutDialog } from './components/about/AboutDialog';
 import { WarningsList } from './components/preview/WarningsList';
@@ -17,11 +20,13 @@ import { Button, IconButton, Panel } from './components/common/ui';
 export default function App() {
   const controls = useConfig();
   const docs = useDocument();
+  const templatesCtrl = useTemplates();
   const info = docs.document?.info ?? null;
   const thumbnails = useThumbnails(docs.document?.file ?? null);
   const planResult = usePlan(info, controls.config);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bookPreviewOpen, setBookPreviewOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
 
   const { config } = controls;
@@ -41,8 +46,17 @@ export default function App() {
 
   const reset = useCallback(() => {
     controls.reset();
+    templatesCtrl.setActiveTemplateId(null);
     setSettingsOpen(false);
-  }, [controls]);
+  }, [controls, templatesCtrl]);
+
+  const applyTemplate = useCallback(
+    (template: LayoutTemplate) => {
+      controls.replace(template.config);
+      templatesCtrl.setActiveTemplateId(template.id);
+    },
+    [controls, templatesCtrl],
+  );
 
   const uploader = (
     <UploadDropzone
@@ -53,11 +67,27 @@ export default function App() {
     />
   );
 
-  const settings = <SettingsSidebar controls={controls} plan={planResult.plan} pageCount={info?.pageCount ?? 0} />;
+  const settings = (
+    <SettingsSidebar
+      controls={controls}
+      templatesCtrl={templatesCtrl}
+      onApplyTemplate={applyTemplate}
+      plan={planResult.plan}
+      pageCount={info?.pageCount ?? 0}
+    />
+  );
 
   const exportSection =
     planResult.plan && info ? (
-      <ExportPanel documentId={info.documentId} sourceFileName={info.fileName} config={config} plan={planResult.plan} />
+      <ExportPanel
+        documentId={info.documentId}
+        sourceFileName={info.fileName}
+        config={config}
+        plan={planResult.plan}
+        onOpenBookPreview={() => setBookPreviewOpen(true)}
+        templatesCtrl={templatesCtrl}
+        onApplyTemplate={applyTemplate}
+      />
     ) : (
       <Panel title="Export" description="The print-ready PDF is generated once a layout has been calculated.">
         <p className="text-xs text-ink-500">No document loaded yet.</p>
@@ -95,6 +125,7 @@ export default function App() {
               document={info}
               thumbnails={thumbnails}
               planResult={planResult}
+              onOpenBookPreview={() => setBookPreviewOpen(true)}
             />
           ) : (
             <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-4 p-6">
@@ -149,6 +180,16 @@ export default function App() {
       )}
 
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      {info && planResult.plan && config.mode === 'booklet' && (
+        <BookletPreviewModal
+          open={bookPreviewOpen}
+          onClose={() => setBookPreviewOpen(false)}
+          file={docs.document?.file ?? null}
+          plan={planResult.plan}
+          config={config}
+          thumbs={thumbnails.thumbs}
+        />
+      )}
     </div>
   );
 }

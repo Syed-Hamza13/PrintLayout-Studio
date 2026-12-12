@@ -1,4 +1,4 @@
-import { Github, Mail, Printer, ShieldCheck, SquareArrowOutUpRight, SquareCheckBig } from 'lucide-react';
+import { Github, Lightbulb, Mail, ShieldCheck, SquareArrowOutUpRight, SquareCheckBig } from 'lucide-react';
 import {
   APP_DESCRIPTION,
   APP_NAME,
@@ -11,11 +11,15 @@ import {
   CONTACT_MAILTO,
   COPYRIGHT_HOLDER,
   COPYRIGHT_YEAR,
+  IDEA_CREDITS_EMAIL,
+  IDEA_CREDITS_MAILTO,
+  IDEA_CREDITS_NAME,
   ISSUES_URL,
   LICENSE_HEADER,
   REPO_URL,
   SOURCE_BROWSER_URL,
 } from '@printlayout/shared';
+import { AppLogo } from '../common/AppLogo';
 import { Badge, Button, Modal } from '../common/ui';
 
 interface Props {
@@ -25,9 +29,10 @@ interface Props {
 
 const FEATURES = [
   'N-up printing — 1 to 100 PDF pages on one physical sheet, with your own grid.',
-  'True booklet imposition — pages are reordered into signatures so folded sheets read correctly.',
-  'Duplex control — long-edge or short-edge flip, plus front-only and back-only files for manual duplex.',
-  'Live sheet preview — front and back, margins, crop, fold and registration marks before you print.',
+  'True booklet imposition — saddle-stitch, folded quarto (2×2), octavo (4×2), and cut-and-nest signatures.',
+  '3D Fold & Flip preview — watch each printed sheet fold and flip through the finished book before exporting.',
+  'Reusable layout templates — save named settings presets on the server and apply them to future PDFs in one click.',
+  'Tab-safe session & duplex control — uploaded PDFs and settings survive page reloads until you close the tab or click Remove.',
 ];
 
 export function AboutDialog({ open, onClose }: Props) {
@@ -37,6 +42,7 @@ export function AboutDialog({ open, onClose }: Props) {
       onClose={onClose}
       title={`About ${APP_NAME}`}
       labelledBy="about-dialog-title"
+      maxWidthClass="max-w-2xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-500">
@@ -50,9 +56,7 @@ export function AboutDialog({ open, onClose }: Props) {
     >
       <div className="space-y-5">
         <div className="flex items-start gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
-            <Printer size={20} />
-          </span>
+          <AppLogo size="lg" />
           <div>
             <h3 className="text-base font-semibold text-ink-900">{APP_NAME}</h3>
             <p className="text-sm text-ink-600">{APP_TAGLINE}</p>
@@ -109,6 +113,29 @@ export function AboutDialog({ open, onClose }: Props) {
                 rel="noreferrer"
               >
                 <Github size={13} />@{AUTHOR_GITHUB}
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <section className="space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5">
+          <h4 className="field-label text-amber-800">Idea &amp; Special Thanks</h4>
+          <div className="flex items-start gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-white text-amber-600">
+              <Lightbulb size={18} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink-900">{IDEA_CREDITS_NAME}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-ink-600">
+                Special thanks for inspiring the concept, sharing real-world printshop imposition requirements, and
+                guiding how the folded booklet layout should work throughout development.
+              </p>
+              <a
+                className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"
+                href={IDEA_CREDITS_MAILTO}
+              >
+                <Mail size={13} />
+                {IDEA_CREDITS_EMAIL}
               </a>
             </div>
           </div>

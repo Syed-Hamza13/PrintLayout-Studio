@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   cloneConfig,
   defaultConfig,
@@ -15,6 +15,8 @@ import {
   type SpacingConfig,
   type Unit,
 } from '@printlayout/shared';
+
+const SESSION_CONFIG_KEY = 'printlayout.session.config.v1';
 
 /** Every number the user types is stored in the active measurement unit. */
 const SPACING_KEYS: (keyof SpacingConfig)[] = [
@@ -53,6 +55,39 @@ export interface ConfigController {
   reset: () => void;
 }
 
+export function mergeWithDefaultConfig(raw: Partial<LayoutConfig> | null | undefined): LayoutConfig {
+  const base = defaultConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    ...base,
+    ...raw,
+    sheet: { ...base.sheet, ...raw.sheet },
+    nup: { ...base.nup, ...raw.nup },
+    booklet: { ...base.booklet, ...raw.booklet },
+    spacing: { ...base.spacing, ...raw.spacing },
+    alignment: { ...base.alignment, ...raw.alignment },
+    scaling: { ...base.scaling, ...raw.scaling },
+    rotation: {
+      ...base.rotation,
+      ...raw.rotation,
+      perPage: { ...base.rotation.perPage, ...(raw.rotation?.perPage ?? {}) },
+    },
+    duplex: { ...base.duplex, ...raw.duplex },
+    marks: { ...base.marks, ...raw.marks },
+    pageSelection: { ...base.pageSelection, ...raw.pageSelection },
+  };
+}
+
+function loadSessionConfig(): LayoutConfig {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_CONFIG_KEY);
+    if (!raw) return defaultConfig();
+    return mergeWithDefaultConfig(JSON.parse(raw) as Partial<LayoutConfig>);
+  } catch {
+    return defaultConfig();
+  }
+}
+
 function convert(value: number | undefined, from: Unit, to: Unit): number | undefined {
   if (value === undefined) return undefined;
   const points = toPoints(value, from);
@@ -60,7 +95,15 @@ function convert(value: number | undefined, from: Unit, to: Unit): number | unde
 }
 
 export function useConfig(): ConfigController {
-  const [config, setConfig] = useState<LayoutConfig>(defaultConfig);
+  const [config, setConfig] = useState<LayoutConfig>(loadSessionConfig);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(SESSION_CONFIG_KEY, JSON.stringify(config));
+    } catch {
+      // Ignore storage quota / privacy-mode failures.
+    }
+  }, [config]);
 
   const section = useCallback(<T extends object>(key: keyof LayoutConfig): SectionSetter<T> => {
     return (partial: Partial<T>) =>
@@ -86,7 +129,7 @@ export function useConfig(): ConfigController {
 
   const setBleed = useCallback((bleed: number) => setConfig((prev) => ({ ...prev, bleed })), []);
   const setCopies = useCallback((copiesPerSheet: number) => setConfig((prev) => ({ ...prev, copiesPerSheet })), []);
-  const replace = useCallback((next: LayoutConfig) => setConfig(next), []);
+  const replace = useCallback((next: LayoutConfig) => setConfig(mergeWithDefaultConfig(next)), []);
   const reset = useCallback(() => setConfig(defaultConfig()), []);
 
   return {

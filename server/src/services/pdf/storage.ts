@@ -48,7 +48,7 @@ export function registerDocument(doc: StoredDocument): void {
 export function getDocument(id: string): StoredDocument | undefined {
   const known = documents.get(id);
   if (known && existsSync(known.path)) return known;
-  return known;
+  return undefined;
 }
 
 export function forgetDocument(id: string): boolean {

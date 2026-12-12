@@ -16,6 +16,7 @@ export const ENV = {
   port: num(process.env.PORT, 8787),
   maxUploadMb: num(process.env.MAX_UPLOAD_MB, 60),
   tmpDir: process.env.TMP_DIR ? resolve(process.env.TMP_DIR) : join(REPO_ROOT, 'tmp'),
+  dataDir: process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : join(REPO_ROOT, 'data'),
   /** Uploaded documents and exports older than this are removed by the sweeper. */
   ttlMinutes: num(process.env.TMP_TTL_MINUTES, 120),
   clientDist: join(REPO_ROOT, 'client', 'dist'),

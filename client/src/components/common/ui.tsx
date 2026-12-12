@@ -400,6 +400,7 @@ export function Modal({
   children,
   footer,
   labelledBy,
+  maxWidthClass = 'max-w-lg',
 }: {
   open: boolean;
   title: string;
@@ -407,6 +408,7 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   labelledBy?: string;
+  maxWidthClass?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
 
@@ -431,7 +433,10 @@ export function Modal({
         aria-labelledby={labelledBy}
         tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-lg overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-2xl"
+        className={cn(
+          'max-h-[92vh] w-full overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none sm:rounded-2xl',
+          maxWidthClass,
+        )}
       >
         <header className="flex items-center justify-between gap-3 border-b border-ink-100 px-5 py-3.5">
           <h2 id={labelledBy} className="text-sm font-semibold text-ink-900">

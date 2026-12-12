@@ -1,4 +1,4 @@
-import { BookOpenText, Crop, Layers, Printer, Rotate3d, Ruler, ScanText } from 'lucide-react';
+import { BookOpenText, Bookmark, Crop, Layers, Printer, Rotate3d, Ruler, ScanText } from 'lucide-react';
 import {
   COPIES_PER_SHEET_OPTIONS,
   formatSize,
@@ -7,9 +7,11 @@ import {
   resolveSheetSize,
   type ImpositionPlan,
   type LayoutConfig,
+  type LayoutTemplate,
   type MarksConfig,
 } from '@printlayout/shared';
 import type { ConfigController } from '../../hooks/use-config';
+import type { TemplatesController } from '../../hooks/use-templates';
 import { Segmented } from '../common/ui';
 import { SheetPanel } from './SheetPanel';
 import { NupPanel } from './NupPanel';
@@ -19,10 +21,13 @@ import { SpacingPanel } from './SpacingPanel';
 import { ScalingPanel } from './ScalingPanel';
 import { DuplexPanel } from './DuplexPanel';
 import { MarksPanel } from './MarksPanel';
+import { TemplatesPanel } from './TemplatesPanel';
 import { SettingsSection } from './SettingsSection';
 
 interface Props {
   controls: ConfigController;
+  templatesCtrl: TemplatesController;
+  onApplyTemplate: (template: LayoutTemplate) => void;
   plan: ImpositionPlan | null;
   pageCount: number;
 }
@@ -37,7 +42,7 @@ const MARK_KEYS: (keyof MarksConfig)[] = [
   'pageLabels',
 ];
 
-export function SettingsSidebar({ controls, plan, pageCount }: Props) {
+export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan, pageCount }: Props) {
   const { config } = controls;
   const sheetSize = plan?.sheetSize ?? resolveSheetSize(config.sheet, config.unit);
   const preset = getPreset(config.sheet.presetId);
@@ -49,9 +54,19 @@ export function SettingsSidebar({ controls, plan, pageCount }: Props) {
       ? `${plan?.sheets.length ?? 0} sheet(s) of ${config.booklet.autoSignature ? 'auto' : `${config.booklet.signatureSize}-page`} signature`
       : `${config.nup.pagesPerSheet} page(s) per sheet`;
   const marksOn = MARK_KEYS.filter((key) => config.marks[key] === true).length;
+  const activeTemplate = templatesCtrl.templates.find((item) => item.id === templatesCtrl.activeTemplateId);
+  const templatesSummary = activeTemplate
+    ? activeTemplate.name
+    : templatesCtrl.templates.length > 0
+      ? `${templatesCtrl.templates.length} saved`
+      : 'none saved';
 
   return (
     <div className="space-y-2.5">
+      <SettingsSection title="Templates" summary={templatesSummary} icon={<Bookmark size={16} />} defaultOpen>
+        <TemplatesPanel config={config} templatesCtrl={templatesCtrl} onApply={onApplyTemplate} />
+      </SettingsSection>
+
       <Segmented
         value={config.mode}
         onChange={controls.setMode}

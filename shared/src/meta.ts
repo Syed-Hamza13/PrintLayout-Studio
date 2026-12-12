@@ -6,11 +6,11 @@ export const APP_NAME = 'PrintLayout Studio';
 export const APP_VERSION = '0.1.0';
 export const APP_TAGLINE = 'Local PDF N-up and booklet imposition for everyday printing';
 export const APP_DESCRIPTION =
-  'PrintLayout Studio is a lightweight, locally hosted web application for arranging PDF pages on a ' +
-  'physical printing sheet. Upload a PDF, choose the paper size, place multiple pages per sheet with N-up ' +
-  'printing, or reorder the whole document with a true booklet imposition algorithm so folded sheets read in ' +
-  'the correct sequence. Every layout is previewed sheet by sheet, front and back, before an export that keeps ' +
-  'the original vector content. Files never leave the machine.';
+  'PrintLayout Studio is a free-to-use, open-source (MIT-licensed), locally hosted web application for arranging ' +
+  'PDF pages on a physical printing sheet. Upload a PDF, choose the paper size, place multiple pages per sheet ' +
+  'with N-up printing, or reorder the whole document with a true booklet imposition algorithm so folded sheets ' +
+  'read in the correct sequence. Every layout is previewed sheet by sheet, front and back — including a 3D fold ' +
+  'and page-flip preview — before an export that keeps the original vector content. Files never leave the machine.';
 
 export const LICENSE_NAME = 'MIT License';
 export const LICENSE_HEADER = 'MIT (open source)';
@@ -25,6 +25,10 @@ export const CONTACT_EMAIL_SUBJECT = 'PrintLayout Studio';
 export const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
   `${APP_NAME} ${APP_VERSION}`,
 )}`;
+
+export const IDEA_CREDITS_NAME = 'Tariq Khan';
+export const IDEA_CREDITS_EMAIL = 'tariq_romy@yahoo.com';
+export const IDEA_CREDITS_MAILTO = `mailto:${IDEA_CREDITS_EMAIL}?subject=${encodeURIComponent(APP_NAME)}`;
 
 export const REPO_URL = 'https://github.com/Syed-Hamza13/PrintLayout-Studio';
 export const REPO_SSH_URL = 'git@github.com:Syed-Hamza13/PrintLayout-Studio.git';

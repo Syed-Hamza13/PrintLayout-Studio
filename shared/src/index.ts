@@ -9,3 +9,4 @@ export * from './plan.js';
 export * from './marks.js';
 export * from './defaults.js';
 export * from './instructions.js';
+export * from './book-preview.js';

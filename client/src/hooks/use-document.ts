@@ -1,6 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentInfo } from '@printlayout/shared';
-import { deleteDocument, fetchMeta, uploadPdf } from '../services/api';
+import { deleteDocument, fetchDocumentFile, fetchDocumentInfo, fetchMeta, uploadPdf } from '../services/api';
+
+const SESSION_DOC_KEY = 'printlayout.session.document.v1';
+
+interface SavedSessionDoc {
+  documentId: string;
+  fileName: string;
+}
+
+function readSavedDoc(): SavedSessionDoc | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_DOC_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSessionDoc>;
+    if (typeof parsed.documentId === 'string' && typeof parsed.fileName === 'string') {
+      return { documentId: parsed.documentId, fileName: parsed.fileName };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedDoc(entry: SavedSessionDoc | null): void {
+  try {
+    if (entry) {
+      window.sessionStorage.setItem(SESSION_DOC_KEY, JSON.stringify(entry));
+    } else {
+      window.sessionStorage.removeItem(SESSION_DOC_KEY);
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 export interface LoadedDocument {
   info: DocumentInfo;
@@ -32,6 +65,27 @@ export function useDocument(): DocumentController {
       .catch(() => {
         // The limits stay at their defaults if the server is still starting.
       });
+
+    // Restore the PDF uploaded in this tab across page reloads until the tab closes or Remove is clicked.
+    const saved = readSavedDoc();
+    if (saved) {
+      setUploading(true);
+      Promise.all([fetchDocumentInfo(saved.documentId), fetchDocumentFile(saved.documentId, saved.fileName)])
+        .then(([info, file]) => {
+          if (!active) return;
+          // If the user already uploaded a new file before restore finished, keep the new one.
+          if (current.current) return;
+          current.current = { info, file };
+          setDocument(current.current);
+        })
+        .catch(() => {
+          if (active) writeSavedDoc(null);
+        })
+        .finally(() => {
+          if (active) setUploading(false);
+        });
+    }
+
     return () => {
       active = false;
     };
@@ -60,6 +114,7 @@ export function useDocument(): DocumentController {
         const previous = current.current;
         current.current = { info, file };
         setDocument(current.current);
+        writeSavedDoc({ documentId: info.documentId, fileName: info.fileName });
         if (previous) void deleteDocument(previous.info.documentId);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'The upload failed for an unknown reason.');
@@ -75,6 +130,7 @@ export function useDocument(): DocumentController {
     current.current = null;
     setDocument(null);
     setError(null);
+    writeSavedDoc(null);
     if (previous) void deleteDocument(previous.info.documentId);
   }, []);
 

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { FileText, Layers, LoaderCircle } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, BookOpen, CircleAlert, FileText, Layers, LoaderCircle, X } from 'lucide-react';
 import { formatSize, type DocumentInfo, type ImpositionPlan, type LayoutConfig, type SheetSide } from '@printlayout/shared';
 import type { ThumbnailController } from '../../hooks/use-thumbnails';
 import type { PlanResult } from '../../hooks/use-plan';
 import type { GuideOptions } from '../../services/sheet-renderer';
-import { Badge } from '../common/ui';
+import { Badge, Button, IconButton } from '../common/ui';
 import { SheetCanvas } from './SheetCanvas';
 import { SheetStrip } from './SheetStrip';
 import { PreviewToolbar } from './PreviewToolbar';
@@ -16,17 +16,42 @@ interface Props {
   document: DocumentInfo | null;
   thumbnails: ThumbnailController;
   planResult: PlanResult;
+  onOpenBookPreview?: () => void;
 }
 
-export function PreviewWorkspace({ plan, config, document, thumbnails, planResult }: Props) {
+export function PreviewWorkspace({ plan, config, document, thumbnails, planResult, onOpenBookPreview }: Props) {
   const [sheetIndex, setSheetIndex] = useState(0);
   const [side, setSide] = useState<SheetSide>('front');
   const [zoom, setZoom] = useState(1);
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState<GuideOptions>({
     showMargins: true,
     showCells: true,
     showPageLabels: true,
   });
+
+  const allNotices = useMemo(() => {
+    const extra = thumbnails.error ? [{ level: 'warning' as const, message: thumbnails.error }] : [];
+    return [...extra, ...(plan?.warnings ?? [])];
+  }, [plan?.warnings, thumbnails.error]);
+
+  const hasWarning = allNotices.some((item) => item.level === 'warning');
+
+  useEffect(() => {
+    if (!noticesOpen) return;
+    const onOutside = (event: MouseEvent) => {
+      if (noticeRef.current && !noticeRef.current.contains(event.target as Node)) {
+        setNoticesOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [noticesOpen]);
+
+  useEffect(() => {
+    if (allNotices.length === 0) setNoticesOpen(false);
+  }, [allNotices.length]);
 
   const totalSheets = plan?.sheets.length ?? 0;
   const current = Math.min(sheetIndex, Math.max(0, totalSheets - 1));
@@ -84,8 +109,20 @@ export function PreviewWorkspace({ plan, config, document, thumbnails, planResul
         <Badge>{formatSize(plan.sheetSize.width, plan.sheetSize.height, config.unit)}</Badge>
         {plan.blankPageCount > 0 && <Badge tone="warn">{plan.blankPageCount} blank</Badge>}
         {side === 'back' && <Badge tone="info">Back side</Badge>}
+        {config.mode === 'booklet' && onOpenBookPreview && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onOpenBookPreview}
+            className="ml-auto"
+            title="Watch the 3D sheet fold animation and flip through pages like a real book"
+          >
+            <BookOpen size={14} />
+            3D Fold &amp; Flip Preview
+          </Button>
+        )}
         {thumbnails.status === 'loading' && (
-          <span className="ml-auto inline-flex items-center gap-1.5 text-ink-500">
+          <span className={`${config.mode === 'booklet' && onOpenBookPreview ? '' : 'ml-auto '}inline-flex items-center gap-1.5 text-ink-500`}>
             <LoaderCircle size={13} className="animate-spin" />
             Preview images {thumbnails.progress.done}/{thumbnails.progress.total}
           </span>
@@ -116,14 +153,54 @@ export function PreviewWorkspace({ plan, config, document, thumbnails, planResul
           guides={guides}
           zoom={zoom}
         />
-        {(plan.warnings.length > 0 || thumbnails.error) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3">
-            <div className="pointer-events-auto ml-auto max-w-md rounded-xl bg-white/95 p-2.5 shadow-sheet ring-1 ring-ink-200">
-              <WarningsList
-                warnings={plan.warnings}
-                extra={thumbnails.error ? [{ level: 'warning', message: thumbnails.error }] : []}
-              />
-            </div>
+        {allNotices.length > 0 && (
+          <div ref={noticeRef} className="pointer-events-none absolute bottom-3 right-3 z-20 flex flex-col items-end gap-2">
+            {noticesOpen && (
+              <div className="pointer-events-auto w-[min(360px,85vw)] rounded-xl bg-white/95 p-3 shadow-sheet ring-1 ring-ink-200 backdrop-blur-sm">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-ink-800">
+                    Layout notices ({allNotices.length})
+                  </span>
+                  <IconButton label="Close notices" onClick={() => setNoticesOpen(false)}>
+                    <X size={14} />
+                  </IconButton>
+                </div>
+                <WarningsList
+                  warnings={plan.warnings}
+                  extra={thumbnails.error ? [{ level: 'warning', message: thumbnails.error }] : []}
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setNoticesOpen((open) => !open)}
+              aria-label={`Show ${allNotices.length} layout notice(s)`}
+              aria-expanded={noticesOpen}
+              title="Click to view layout & printing notices"
+              className={`pointer-events-auto relative flex h-10 w-10 items-center justify-center rounded-full border shadow-md transition hover:scale-105 ${
+                hasWarning
+                  ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                  : 'border-brand-200 bg-white text-brand-700 hover:bg-brand-50'
+              } ${noticesOpen ? '' : 'animate-gentle-wiggle'}`}
+            >
+              {!noticesOpen && (
+                <span
+                  className={`absolute inset-0 rounded-full opacity-35 animate-ping ${
+                    hasWarning ? 'bg-amber-400' : 'bg-brand-400'
+                  }`}
+                  style={{ animationDuration: '2.8s' }}
+                />
+              )}
+              {hasWarning ? <CircleAlert size={18} /> : <Bell size={18} />}
+              <span
+                className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white shadow-xs ${
+                  hasWarning ? 'bg-amber-600' : 'bg-brand-600'
+                }`}
+              >
+                {allNotices.length}
+              </span>
+            </button>
           </div>
         )}
       </div>

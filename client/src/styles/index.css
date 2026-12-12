@@ -61,3 +61,28 @@
   border: 2px solid transparent;
   background-clip: content-box;
 }
+
+@keyframes gentle-wiggle {
+  0%, 72%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  76% {
+    transform: rotate(-10deg) scale(1.06);
+  }
+  81% {
+    transform: rotate(10deg) scale(1.06);
+  }
+  86% {
+    transform: rotate(-7deg) scale(1.04);
+  }
+  91% {
+    transform: rotate(6deg) scale(1.03);
+  }
+  95% {
+    transform: rotate(-3deg) scale(1.01);
+  }
+}
+
+.animate-gentle-wiggle {
+  animation: gentle-wiggle 2.8s ease-in-out infinite;
+}

@@ -3,6 +3,7 @@ import type {
   ExportScope,
   ImpositionPlan,
   LayoutConfig,
+  LayoutTemplate,
   PlanWarning,
   PrintInstructions,
 } from '@printlayout/shared';
@@ -87,8 +88,50 @@ export async function fetchDocumentInfo(documentId: string): Promise<DocumentInf
   return body.document;
 }
 
+export async function fetchDocumentFile(documentId: string, fileName: string): Promise<File> {
+  const res = await fetch(`/api/pdf/${encodeURIComponent(documentId)}/file`);
+  if (!res.ok) throw new ApiError('The stored PDF could not be restored.', res.status);
+  const blob = await res.blob();
+  return new File([blob], fileName, { type: 'application/pdf' });
+}
+
 export async function deleteDocument(documentId: string): Promise<void> {
   await fetch(`/api/pdf/${encodeURIComponent(documentId)}`, { method: 'DELETE' });
+}
+
+export async function fetchTemplates(): Promise<LayoutTemplate[]> {
+  const res = await fetch('/api/templates');
+  const body = await parse<{ templates: LayoutTemplate[] }>(res);
+  return body.templates;
+}
+
+export async function saveTemplate(name: string, config: LayoutConfig): Promise<LayoutTemplate> {
+  const res = await fetch('/api/templates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, config }),
+  });
+  const body = await parse<{ template: LayoutTemplate }>(res);
+  return body.template;
+}
+
+export async function updateTemplateRequest(
+  templateId: string,
+  patch: { name?: string; config?: LayoutConfig },
+): Promise<LayoutTemplate> {
+  const res = await fetch(`/api/templates/${encodeURIComponent(templateId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const body = await parse<{ template: LayoutTemplate }>(res);
+  return body.template;
+}
+
+export async function deleteTemplateRequest(templateId: string): Promise<void> {
+  await parse<{ deleted: boolean }>(
+    await fetch(`/api/templates/${encodeURIComponent(templateId)}`, { method: 'DELETE' }),
+  );
 }
 
 export async function requestPreview(documentId: string, config: LayoutConfig): Promise<PreviewResponse> {

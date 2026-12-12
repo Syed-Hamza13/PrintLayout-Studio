@@ -49,6 +49,9 @@ export a print-ready PDF that keeps the original vector content.
 | **Copies per sheet** | Tiles 2 or 4 identical forms on one sheet with dashed cut lines, so a single pass yields multiple finished copies. |
 | **Duplex control** | Long-edge or short-edge turning, back-side rotation control, and separate fronts/backs files for printers without automatic duplex. |
 | **Exact preview** | Every sheet is drawn on a canvas before printing — front and back, with margins, gutters and printing marks. |
+| **3D Fold & Flip preview** | In booklet mode, watch an animated 3D fold of each physical sheet into a book, then flip through the finished pages in a crisp high-resolution 3D page-turn reader before exporting. |
+| **Layout templates** | Save any configured layout, paper size, duplex, and marks setup under a custom name (stored as JSON on the server) and apply it to new PDFs in one click. |
+| **Reload-safe session** | Uploaded PDFs and current settings persist across browser page reloads within the tab until you close the tab or click **Remove**. |
 | **Vector export** | Pages are copied into a new PDF, not screenshotted, so text stays sharp and the file stays small. |
 | **Trim safely** | Page ranges, custom paper sizes, scaling, cropping and bleed/marks for a print shop workflow. |
 
@@ -185,6 +188,15 @@ page boxes where there is room and skipped where they would land on your content
 is printed whether or not any mark toggle is on, because without it the sheet cannot be trimmed apart. It
 uses the mark colour and line thickness, and the preview draws it the same way.
 
+### Templates & session persistence
+
+- **Saved templates:** Configure your layout, sheet size, gutters, scaling, duplex, and marks once, then click
+  **Save as template** at the top of the settings panel and enter a name (stored persistently in `data/templates.json`).
+  Next time you upload a PDF, pick your template from **Templates** or the **Quick apply template** dropdown in Export
+  and click **Generate print-ready PDF**.
+- **Tab reload persistence:** Both your uploaded PDF and your active settings stay intact if you reload the browser
+  page; they clear automatically when you close the tab or click **Remove** on the document card.
+
 ### Export
 
 Four choices in the *What to generate* control:
@@ -264,7 +276,7 @@ is pinned by the tests in [shared/test/booklet.test.ts](shared/test/booklet.test
 
 ## Where everything is in the interface
 
-- **Top bar** — app name and `v0.1.0`, the loaded document and current layout ("sample-a4-20-pages.pdf · Booklet on A4 paper"),
+- **Top bar** — app name, the loaded document name (`sample-a4-20-pages.pdf`),
   **Reset settings**, and an **info symbol (ⓘ)** on the right.
 - **Left column** — the document card (name, page count, size, mixed page sizes, rotated-page notice,
   Replace / Remove) followed by 7 collapsible setting sections: Layout, Sheet size, Pages to print,
@@ -294,6 +306,7 @@ All optional. Read in [server/src/config/env.ts](server/src/config/env.ts).
 | `PORT` | `8787` | API (and built UI) port. |
 | `MAX_UPLOAD_MB` | `60` | Upload limit. Larger PDFs are rejected with a clear message. |
 | `TMP_DIR` | `<repo>/tmp` | Where uploads and generated files are stored. |
+| `DATA_DIR` | `<repo>/data` | Where persistent saved templates (`templates.json`) are stored. |
 | `TMP_TTL_MINUTES` | `120` | Age after which the sweeper deletes abandoned uploads and exports. |
 
 To expose the tool on a LAN (not recommended — there is no authentication): `HOST=0.0.0.0 npm start`.
@@ -308,15 +321,16 @@ logic lives in a React component or an Express route handler.
 ```
 shared/   the imposition engine — pure TypeScript, no I/O, used by BOTH sides
   src/units.ts, paper-sizes.ts, page-range.ts, grid.ts, sequence.ts, plan.ts,
-      marks.ts, instructions.ts, types.ts, defaults.ts, meta.ts, index.ts
-server/   Express + pdf-lib — storage, inspection, export
+      marks.ts, instructions.ts, book-preview.ts, types.ts, defaults.ts, meta.ts, index.ts
+server/   Express + pdf-lib — storage, inspection, export, templates
   src/routes/        REST endpoints only
   src/controllers/   request/response shaping
   src/services/pdf/  upload storage, PDF inspection, cleanup
   src/services/export/  vector export from a plan
+  src/services/templates/  JSON template persistence
   src/validators/    Zod schemas
 client/   React + Vite + Tailwind — UI and canvas preview
-  src/hooks/         config, document, plan, thumbnails
+  src/hooks/         config, document, plan, templates, thumbnails, hi-res pages
   src/services/      API client, PDF.js thumbnails, canvas sheet renderer
   src/components/    upload, document, settings, preview, export, about, layout, common
 samples/  three test PDFs (see below)
@@ -339,11 +353,16 @@ messages.
 | `GET` | `/api/meta` | App name, version, host, upload limit. |
 | `POST` | `/api/pdf/upload` | `multipart/form-data` with a `file` field. Returns page count and per-page size/rotation. |
 | `GET` | `/api/pdf/:documentId/info` | Re-read a stored document's info. |
+| `GET` | `/api/pdf/:documentId/file` | Stream the stored source PDF bytes (used to restore the active tab on reload). |
 | `DELETE` | `/api/pdf/:documentId` | Remove an upload. |
 | `POST` | `/api/pdf/preview` | Validate a layout and return the full imposition plan + print instructions. |
 | `POST` | `/api/pdf/export` | Build the imposed PDF; returns `jobId`, `downloadUrl`, counts and warnings. |
 | `GET` | `/api/pdf/download/:jobId` | Stream the generated PDF as an attachment. |
 | `POST` | `/api/imposition/nup` · `/api/imposition/booklet` | The plan for one mode, for scripting or checks. |
+| `GET` | `/api/templates` | List saved layout templates from `templates.json`. |
+| `POST` | `/api/templates` | Save a named layout template (`name`, `config`). |
+| `PUT` | `/api/templates/:templateId` | Update/overwrite a saved template. |
+| `DELETE` | `/api/templates/:templateId` | Delete a saved template. |
 
 Security posture: files are validated by their `%PDF-` header rather than the extension, document and job
 identifiers are opaque IDs (never filesystem paths), uploads are capped, the server binds to loopback, and
@@ -370,14 +389,14 @@ From the repository root:
 
 ## Tests
 
-`npm test` runs **95 tests in 4 files** and takes about two seconds:
+`npm test` runs **99 tests in 4 files** and takes about two seconds:
 
 | File | Tests | Covers |
 | --- | --- | --- |
 | [shared/test/core.test.ts](shared/test/core.test.ts) | 21 | units, paper sizes, page-range parsing, defaults, sheet/page number marks geometry |
-| [shared/test/booklet.test.ts](shared/test/booklet.test.ts) | 33 | signature maths, 8-page and 32-page quarto folding, 16-page octavo, cut-and-nest, binding, creep, blanks, copies per sheet, cut guides |
+| [shared/test/booklet.test.ts](shared/test/booklet.test.ts) | 35 | signature maths, 8-page and 32-page quarto folding, 16-page octavo, cut-and-nest, binding, creep, blanks, copies per sheet, cut guides, folded book preview leaves |
 | [shared/test/nup.test.ts](shared/test/nup.test.ts) | 24 | grids, all five reading orders, spacing, alignment, scaling, page selection |
-| [server/test/export.test.ts](server/test/export.test.ts) | 17 | real PDFs written with pdf-lib: page count, geometry, rotation, metadata, folded quarto & nested booklets, duplicate forms, file naming |
+| [server/test/export.test.ts](server/test/export.test.ts) | 19 | real PDFs written with pdf-lib: page count, geometry, rotation, metadata, folded quarto & nested booklets, duplicate forms, file naming, JSON template store persistence |
 
 The export tests build source PDFs on the fly, run the exporter, then reload the output and measure the
 resulting page boxes — so the tests prove the file, not just the plan.
@@ -480,6 +499,8 @@ place layout is calculated.
 ## Author and license
 
 **Syed Hamza** — [@Syed-Hamza13](https://github.com/Syed-Hamza13) · <syed13hamza@gmail.com>
+
+**Idea & Special Thanks:** **Tariq Khan** (<tariq_romy@yahoo.com>) — for inspiring the concept, sharing print-shop imposition requirements, and guiding the folding workflow.
 
 Released as **free and open source software** under the **MIT License** — see [LICENSE](LICENSE).
 You are free to use, copy, modify, merge, publish, distribute, sublicense and sell copies of this

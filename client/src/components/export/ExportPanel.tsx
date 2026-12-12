@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CircleCheck, Download, FileDown, Printer } from 'lucide-react';
+import { BookOpen, CircleCheck, Download, FileDown, Printer } from 'lucide-react';
 import {
   buildPrintInstructions,
   formatFileSize,
@@ -7,8 +7,10 @@ import {
   type ExportScope,
   type ImpositionPlan,
   type LayoutConfig,
+  type LayoutTemplate,
 } from '@printlayout/shared';
 import { downloadExport, requestExport, type ExportResponse } from '../../services/api';
+import type { TemplatesController } from '../../hooks/use-templates';
 import { Badge, Button, Field, Hint, Segmented, Spinner } from '../common/ui';
 import { WarningsList } from '../preview/WarningsList';
 
@@ -17,6 +19,9 @@ interface Props {
   sourceFileName: string;
   config: LayoutConfig;
   plan: ImpositionPlan;
+  onOpenBookPreview?: () => void;
+  templatesCtrl?: TemplatesController;
+  onApplyTemplate?: (template: LayoutTemplate) => void;
 }
 
 type ScopeChoice = ExportScope | 'both-files';
@@ -28,7 +33,15 @@ const SCOPES: { value: ScopeChoice; label: string; title: string }[] = [
   { value: 'both-files', label: 'Two files', title: 'Download the fronts and the backs as separate PDFs.' },
 ];
 
-export function ExportPanel({ documentId, sourceFileName, config, plan }: Props) {
+export function ExportPanel({
+  documentId,
+  sourceFileName,
+  config,
+  plan,
+  onOpenBookPreview,
+  templatesCtrl,
+  onApplyTemplate,
+}: Props) {
   const [scope, setScope] = useState<ScopeChoice>('combined');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +88,31 @@ export function ExportPanel({ documentId, sourceFileName, config, plan }: Props)
 
   return (
     <div className="space-y-4">
+      {templatesCtrl && onApplyTemplate && templatesCtrl.templates.length > 0 && (
+        <Field
+          label="Quick apply template"
+          htmlFor="export-quick-template"
+          hint="Select a saved template to apply its layout & settings before generating."
+        >
+          <select
+            id="export-quick-template"
+            className="input-base"
+            value={templatesCtrl.activeTemplateId ?? ''}
+            onChange={(event) => {
+              const found = templatesCtrl.templates.find((item) => item.id === event.target.value);
+              if (found) onApplyTemplate(found);
+            }}
+          >
+            <option value="">Choose a saved template…</option>
+            {templatesCtrl.templates.map((tpl) => (
+              <option key={tpl.id} value={tpl.id}>
+                {tpl.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
       <Segmented<ScopeChoice>
         label="What to generate"
         value={scope}
@@ -109,6 +147,13 @@ export function ExportPanel({ documentId, sourceFileName, config, plan }: Props)
           {config.mode === 'booklet' ? 'booklet imposition' : `${config.nup.pagesPerSheet}-up`}
         </div>
       </div>
+
+      {config.mode === 'booklet' && onOpenBookPreview && (
+        <Button className="w-full" onClick={onOpenBookPreview}>
+          <BookOpen size={16} className="text-brand-600" />
+          Preview Fold &amp; Flip Book
+        </Button>
+      )}
 
       <Button variant="primary" className="w-full" onClick={generate} disabled={busy}>
         {busy ? <Spinner /> : <FileDown size={16} />}
