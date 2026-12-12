@@ -15,6 +15,18 @@ export a print-ready PDF that keeps the original vector content.
 
 ---
 
+## Interface preview
+
+![PrintLayout Studio main workspace showing a 20-page PDF in 4-per-side folded quarto booklet mode (Sheet 1 front: P5 and P4 rotated 180 degrees on the top row, P8 and P1 upright on the bottom row), saved templates panel, 3D Fold and Flip Preview button, and export instructions](client/public/screen-shot-1.png)
+
+*Main imposition workspace — saved templates on the left, live front-sheet 2×2 folded quarto preview in the centre, and quick template apply, PDF generation, and step-by-step print instructions on the right.*
+
+![PrintLayout Studio back-side sheet preview on Sheet 3 of 3 showing P19 rotated 180 degrees and P18 upright paired with automatic blank padding cells, corner notification badge, and sheet strip thumbnails](client/public/screen-shot-2.png)
+
+*Back-side sheet preview (`Sheet 3 of 3`) — automatic blank-cell padding on partial final signatures, collapsible corner layout notices, and bottom sheet strip navigation.*
+
+---
+
 ## Table of contents
 
 1. [What you can do with it](#what-you-can-do-with-it)
