@@ -1,0 +1,22 @@
+{
+  "name": "@printlayout/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure, dependency-free PDF imposition engine shared by the PrintLayout Studio client and server.",
+  "license": "MIT",
+  "author": "Syed Hamza <syed13hamza@gmail.com> (https://github.com/Syed-Hamza13)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

@@ -1,0 +1,22 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import * as ctrl from '../controllers/pdf.controller.js';
+import { pdfUpload } from '../middleware/upload.js';
+
+type AsyncHandler = (req: Request, res: Response) => Promise<unknown>;
+
+/** Express 4 does not catch rejected promises, so every async route is wrapped. */
+const wrap = (fn: AsyncHandler) => (req: Request, res: Response, next: NextFunction) => {
+  void fn(req, res).catch(next);
+};
+
+export const pdfRouter = Router();
+
+pdfRouter.post('/pdf/upload', pdfUpload.single('file'), wrap(ctrl.uploadPdf));
+pdfRouter.get('/pdf/:documentId/info', wrap(ctrl.documentInfo));
+pdfRouter.delete('/pdf/:documentId', wrap(ctrl.deleteDocument));
+pdfRouter.post('/pdf/preview', wrap(ctrl.previewPlan));
+pdfRouter.post('/pdf/export', wrap(ctrl.exportPdf));
+pdfRouter.get('/pdf/download/:jobId', wrap(ctrl.downloadPdf));
+pdfRouter.post('/imposition/nup', wrap(ctrl.impositionNup));
+pdfRouter.post('/imposition/booklet', wrap(ctrl.impositionBooklet));
+pdfRouter.get('/meta', ctrl.meta);

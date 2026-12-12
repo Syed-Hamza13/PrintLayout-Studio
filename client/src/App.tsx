@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { useConfig } from './hooks/use-config';
+import { useDocument } from './hooks/use-document';
+import { usePlan } from './hooks/use-plan';
+import { useThumbnails } from './hooks/use-thumbnails';
+import { TopBar } from './components/layout/TopBar';
+import { UploadDropzone } from './components/upload/UploadDropzone';
+import { DocumentCard } from './components/document/DocumentCard';
+import { SettingsSidebar, describeConfig } from './components/settings/SettingsSidebar';
+import { PreviewWorkspace } from './components/preview/PreviewWorkspace';
+import { ExportPanel } from './components/export/ExportPanel';
+import { AboutDialog } from './components/about/AboutDialog';
+import { WarningsList } from './components/preview/WarningsList';
+import { Button, IconButton, Panel } from './components/common/ui';
+
+export default function App() {
+  const controls = useConfig();
+  const docs = useDocument();
+  const info = docs.document?.info ?? null;
+  const thumbnails = useThumbnails(docs.document?.file ?? null);
+  const planResult = usePlan(info, controls.config);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+
+  const { config } = controls;
+  const layoutLabel = planResult.plan ? describeConfig(config) : null;
+
+  useEffect(() => {
+    if (info && !docs.uploading) setReplacing(false);
+  }, [docs.uploading, info]);
+
+  const previewNote = useMemo(() => {
+    if (thumbnails.status === 'loading') {
+      return `Drawing preview images ${thumbnails.progress.done}/${thumbnails.progress.total}…`;
+    }
+    if (thumbnails.status === 'error') return 'Preview images unavailable — the export still works.';
+    return `${info?.pageCount ?? 0} page(s) ready to arrange`;
+  }, [info?.pageCount, thumbnails.progress, thumbnails.status]);
+
+  const reset = useCallback(() => {
+    controls.reset();
+    setSettingsOpen(false);
+  }, [controls]);
+
+  const uploader = (
+    <UploadDropzone
+      onFile={docs.upload}
+      onRejected={docs.notify}
+      busy={docs.uploading}
+      maxUploadMb={docs.maxUploadMb}
+    />
+  );
+
+  const settings = <SettingsSidebar controls={controls} plan={planResult.plan} pageCount={info?.pageCount ?? 0} />;
+
+  const exportSection =
+    planResult.plan && info ? (
+      <ExportPanel documentId={info.documentId} sourceFileName={info.fileName} config={config} plan={planResult.plan} />
+    ) : (
+      <Panel title="Export" description="The print-ready PDF is generated once a layout has been calculated.">
+        <p className="text-xs text-ink-500">No document loaded yet.</p>
+      </Panel>
+    );
+
+  return (
+    <div className="flex h-full flex-col bg-ink-50">
+      <TopBar
+        documentLabel={info?.fileName ?? null}
+        layoutLabel={layoutLabel}
+        onReset={reset}
+        onAbout={() => setAboutOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)_330px]">
+        <aside className="scroll-thin hidden min-h-0 flex-col gap-2.5 overflow-y-auto border-r border-ink-200 bg-ink-50 p-3 lg:flex">
+          {info && !replacing ? (
+            <DocumentCard info={info} previewNote={previewNote} onRemove={docs.remove} onReplace={() => setReplacing(true)} />
+          ) : (
+            uploader
+          )}
+          {docs.error && <WarningsList warnings={[]} extra={[{ level: 'warning', message: docs.error }]} />}
+          {settings}
+        </aside>
+
+        {/* Below xl the grid stacks, so the preview needs a definite height or the canvas
+            measures zero and draws nothing. */}
+        <main className="h-[72vh] min-h-[420px] xl:h-auto xl:min-h-0">
+          {info && planResult.plan ? (
+            <PreviewWorkspace
+              plan={planResult.plan}
+              config={config}
+              document={info}
+              thumbnails={thumbnails}
+              planResult={planResult}
+            />
+          ) : (
+            <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-4 p-6">
+              <div className="w-full max-w-xl lg:hidden">{uploader}</div>
+              <p className="max-w-md text-center text-sm text-ink-500">
+                Upload a PDF to begin. Everything is arranged on this machine: the preview is produced by the same
+                layout engine that writes the final PDF, so what you see is what comes out of the printer.
+              </p>
+            </div>
+          )}
+        </main>
+
+        <aside className="scroll-thin hidden min-h-0 flex-col gap-2.5 overflow-y-auto border-l border-ink-200 bg-ink-50 p-3 xl:flex">
+          {exportSection}
+        </aside>
+
+        {!info && docs.error && (
+          <div className="bg-ink-50 px-3 pb-3 lg:hidden">
+            <WarningsList warnings={[]} extra={[{ level: 'warning', message: docs.error }]} />
+          </div>
+        )}
+
+        <div className="bg-ink-50 p-3 xl:hidden">{exportSection}</div>
+      </div>
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-40 flex bg-ink-950/40 lg:hidden" onMouseDown={() => setSettingsOpen(false)}>
+          <div
+            className="scroll-thin h-full w-[min(420px,92vw)] overflow-y-auto bg-ink-50 p-3"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-ink-900">Print settings</h2>
+              <div className="flex items-center gap-1">
+                <Button size="sm" onClick={reset}>
+                  Reset
+                </Button>
+                <IconButton label="Close settings" onClick={() => setSettingsOpen(false)}>
+                  <X size={16} />
+                </IconButton>
+              </div>
+            </div>
+            {!info && <div className="mb-2.5">{uploader}</div>}
+            {docs.error && (
+              <div className="mb-2.5">
+                <WarningsList warnings={[]} extra={[{ level: 'warning', message: docs.error }]} />
+              </div>
+            )}
+            {settings}
+          </div>
+        </div>
+      )}
+
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+    </div>
+  );
+}

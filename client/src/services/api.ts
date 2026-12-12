@@ -1,0 +1,130 @@
+import type {
+  DocumentInfo,
+  ExportScope,
+  ImpositionPlan,
+  LayoutConfig,
+  PlanWarning,
+  PrintInstructions,
+} from '@printlayout/shared';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export interface ServerMeta {
+  name: string;
+  version: string;
+  host: string;
+  maxUploadMb: number;
+  tmpDir: string;
+}
+
+export interface ExportResponse {
+  jobId: string;
+  fileName: string;
+  downloadUrl: string;
+  sheetCount: number;
+  pageCount: number;
+  sizeBytes: number;
+  sheetSize: string;
+  warnings: PlanWarning[];
+  instructions: PrintInstructions;
+}
+
+export interface PreviewResponse {
+  plan: ImpositionPlan;
+  instructions: PrintInstructions;
+  sheetSizeLabel: string;
+}
+
+async function parse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    throw new ApiError(readErrorMessage(body) ?? `The local server replied with ${res.status}.`, res.status);
+  }
+  return body as T;
+}
+
+/** The server answers failures as `{ error: { code, message } }`; older replies use a plain string. */
+function readErrorMessage(body: unknown): string | null {
+  if (!body || typeof body !== 'object' || !('error' in body)) return null;
+  const error = (body as { error: unknown }).error;
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return null;
+}
+
+export async function fetchMeta(): Promise<ServerMeta> {
+  return parse<ServerMeta>(await fetch('/api/meta'));
+}
+
+export async function uploadPdf(file: File): Promise<DocumentInfo> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const res = await fetch('/api/pdf/upload', { method: 'POST', body: form });
+  const body = await parse<{ document: DocumentInfo }>(res);
+  return body.document;
+}
+
+export async function fetchDocumentInfo(documentId: string): Promise<DocumentInfo> {
+  const res = await fetch(`/api/pdf/${encodeURIComponent(documentId)}/info`);
+  const body = await parse<{ document: DocumentInfo }>(res);
+  return body.document;
+}
+
+export async function deleteDocument(documentId: string): Promise<void> {
+  await fetch(`/api/pdf/${encodeURIComponent(documentId)}`, { method: 'DELETE' });
+}
+
+export async function requestPreview(documentId: string, config: LayoutConfig): Promise<PreviewResponse> {
+  const res = await fetch('/api/pdf/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documentId, config }),
+  });
+  return parse<PreviewResponse>(res);
+}
+
+export async function requestExport(options: {
+  documentId: string;
+  config: LayoutConfig;
+  scope: ExportScope;
+  fileName?: string;
+}): Promise<ExportResponse> {
+  const res = await fetch('/api/pdf/export', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options),
+  });
+  return parse<ExportResponse>(res);
+}
+
+/** Fetches the generated job as a blob so the download keeps the name we chose. */
+export async function downloadExport(downloadUrl: string, fileName: string): Promise<void> {
+  const res = await fetch(downloadUrl);
+  if (!res.ok) throw new ApiError('The generated PDF could not be downloaded. Run the export again.', res.status);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}

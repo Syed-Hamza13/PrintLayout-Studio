@@ -1,0 +1,58 @@
+{
+  "name": "printlayout-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PrintLayout Studio - a locally hosted PDF N-up and booklet imposition tool. Open source under the MIT License.",
+  "license": "MIT",
+  "author": "Syed Hamza <syed13hamza@gmail.com> (https://github.com/Syed-Hamza13)",
+  "funding": {
+    "type": "GitHub Sponsors",
+    "url": "https://github.com/Syed-Hamza13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Syed-Hamza13/PrintLayout-Studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Syed-Hamza13/PrintLayout-Studio/issues"
+  },
+  "homepage": "https://github.com/Syed-Hamza13/PrintLayout-Studio#readme",
+  "keywords": [
+    "pdf",
+    "imposition",
+    "n-up",
+    "booklet",
+    "printing",
+    "duplex",
+    "open-source"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspace @printlayout/shared && npm run build --workspace @printlayout/client && npm run build --workspace @printlayout/server",
+    "start": "node server/dist/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "typecheck": "npm run typecheck --workspace @printlayout/shared && npm run typecheck --workspace @printlayout/server && npm run typecheck --workspace @printlayout/client"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1",
+    "vitest": "^2.1.8"
+  }
+}
