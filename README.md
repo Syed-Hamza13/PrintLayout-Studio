@@ -44,7 +44,8 @@ export a print-ready PDF that keeps the original vector content.
 | --- | --- |
 | **N-up printing** | Puts 1–100 PDF pages on one physical sheet in a grid you control, with five reading orders. |
 | **Booklet / saddle-stitch** | Reorders pages into signatures so that after folding, page 1 is the cover and the last page is the back cover. |
-| **Nested booklets** | Prints 2, 4, 8 or 16 pages on every face of one sheet as stacked spreads you cut apart and nest — the way a press sections a book. |
+| **Folded quarto & octavo** | Prints 4 pages per side (`2×2` 2-fold quarto) or 8 pages per side (`4×2` 3-fold octavo) with the top row rotated 180°, so folding produces sequential books without cutting first. |
+| **Nested booklets (cut & nest)** | Stacks 2, 4, 8 or 16 pages per face as upright spreads you cut apart on dashed section lines and nest outermost-first — the way a press sections a book. |
 | **Copies per sheet** | Tiles 2 or 4 identical forms on one sheet with dashed cut lines, so a single pass yields multiple finished copies. |
 | **Duplex control** | Long-edge or short-edge turning, back-side rotation control, and separate fronts/backs files for printers without automatic duplex. |
 | **Exact preview** | Every sheet is drawn on a canvas before printing — front and back, with margins, gutters and printing marks. |
@@ -133,15 +134,11 @@ This is the whole workflow with the sample document, so you can confirm the app 
 
 ### Booklet
 
-- **Pages per side** — 2 (the classic saddle-stitch spread), or 4, 8 and 16 for press-style nesting.
-  Above 2 the sheet is a 2 × (pages ÷ 2) grid of stacked spreads: every spread stays upright and unrotated,
-  exactly as it would print on its own sheet, and the sections are cut apart on the dashed fold marks and
-  nested outermost-first. A 20-page document at 4 per side becomes 3 physical sheets / 6 printed faces
-  instead of 5 sheets / 10 faces.
-- **Signatures** of 4, 8, 12, 16, 24 or 32 positions, or **auto**: the app chooses the smallest standard
-  size that holds the document, and falls back to 16-page signatures for long documents. When nesting, the
-  signature is rounded up so it divides evenly by the positions on one sheet (8 at 4 per side, 16 at 8,
-  32 at 16) — a partly filled nest would put pages in the wrong section.
+- **Pages per side** — 2 (the classic 1-fold saddle-stitch spread), or 4, 8 and 16 for multi-spread sheets:
+  - **4 pages per side (`2×2`, 8 pages/sheet)** defaults to **Fold (Quarto)**: the top row rotates 180° so folding the sheet in half horizontally and then vertically creates a sequential 8-page booklet (`1–8` on sheet 1, `9–16` on sheet 2, etc.) without cutting first.
+  - **8 pages per side (`4×2`, 16 pages/sheet)** defaults to **Fold (Octavo)**: the top row rotates 180° for 3-fold 16-page signatures.
+  - **Cut & nest** is selectable for 4 and 8 pages per side (and always used at 16 per side): spreads stay upright on a `2 × (pages ÷ 2)` grid, cut apart along the dashed section lines and nested outermost-first.
+- **Signatures** of 4, 8, 12, 16, 24 or 32 positions, or **auto**: in folded quarto/octavo mode, auto keeps each physical sheet as its own sequential section (`8` or `16` pages); in 2-per-side or cut-and-nest mode, it picks the smallest standard size that holds the document (falling back to 16-page signatures for long documents, rounded to a multiple of the sheet capacity).
 - **Left or right binding** — left is for Latin scripts, right mirrors the geometry for right-to-left books.
 - **Creep compensation** in the current unit pushes inner sheets outward so the fold does not drift.
 - **Leading / trailing blank** insert deliberate empty positions; useful for a title page or a blank back cover.
@@ -179,10 +176,10 @@ cut-apart step, and the preview draws the cut line so the blocks cannot be mista
 
 ### Printing marks
 
-7 independent toggles: crop marks, fold marks, registration marks, centre marks, bleed guides, sheet
-identification (`Sheet 3 of 8 sig 1 (front)`) and page identification. Mark size, offset, line thickness,
-bleed and colour are all adjustable. Marks are drawn outside the page boxes where there is room and
-skipped where they would land on your content.
+7 independent toggles (all disabled by default): crop marks, fold marks, registration marks, centre marks,
+bleed guides, **Sheet number** (`Sheet 1 of 4 sig 1 of 4 (front)`), and **Page number** (`P1`, `P2`… under each
+page). Mark size, offset, line thickness, bleed and colour are all adjustable. Marks are drawn outside the
+page boxes where there is room and skipped where they would land on your content.
 
 **Cut guides are the exception**: the dashed line between stacked booklet sections and between tiled copies
 is printed whether or not any mark toggle is on, because without it the sheet cannot be trimmed apart. It
@@ -228,25 +225,40 @@ Fold both sheets and the reading order is 1 → 8. Right binding mirrors each ro
 offset for position `pos` in a signature of `k` sheets is scaled by `min(pos, k - 1 - pos)`, so the
 outermost sheet is unmoved and the innermost moves the most.
 
-### Nesting more than one spread per face
+### Folded quarto (4 pages per side) and octavo (8 pages per side)
 
-With *pages per side* above 2, the same virtual sheets are printed, only stacked: `k = pages ÷ 2` consecutive
-virtual sheets share one physical sheet, spread `i` occupying row `i` from the top, both faces upright.
+In **Fold** mode, the top row is rotated `180°` so folding horizontally first (top half behind bottom half)
+turns the upper row upright, and subsequent vertical fold(s) place pages in `1 → N` reading order:
 
-At 4 per side, an 8-page signature becomes a single sheet:
+At **4 per side (Quarto, `2×2`)**, an 8-page signature prints on one sheet as:
+
+| Physical sheet | Front (top row `180°`, bottom row `0°`) | Back (top row `180°`, bottom row `0°`) |
+| --- | --- | --- |
+| 1 | `5↓ \| 4↓` then `8↑ \| 1↑` | `3↓ \| 6↓` then `2↑ \| 7↑` |
+
+With *auto* signature enabled, a 32-page document becomes 4 sequential 8-page sheets (`1–8`, `9–16`, `17–24`,
+`25–32`); incomplete final sheets pad the remaining slots with blanks. At **8 per side (Octavo, `4×2`)**,
+each 16-page sheet places `5↓ 12↓ 13↓ 4↓ / 8↑ 9↑ 16↑ 1↑` (front) and `3↓ 14↓ 11↓ 6↓ / 2↑ 15↑ 10↑ 7↑` (back)
+for 3-fold binding.
+
+### Cut & nest (stacked spreads)
+
+With **Cut & nest** selected (or at 16 pages per side), `k = pages ÷ 2` consecutive virtual spreads share
+one physical sheet, spread `i` occupying row `i` from the top, both faces upright. At 4 per side, an
+8-page signature becomes:
 
 | Physical sheet | Front (top row, then bottom row) | Back |
 | --- | --- | --- |
 | 1 | `8 \| 1` then `6 \| 3` | `2 \| 7` then `4 \| 5` |
 
-Cut along the section line, drop the `6\|3 / 4\|5` strip inside the `8\|1 / 2\|7` strip, fold and staple once —
-the reading order is still 1 → 8. The signature length must divide by `2 × pages per side`, which is why the
-app rounds an auto signature up (a 20-page document at 4 per side uses a 24-position signature and adds
-4 blanks) and why the panel says so instead of silently producing a short section.
+Cut along the dashed section line, drop the `6\|3 / 4\|5` strip inside the `8\|1 / 2\|7` strip, fold and
+staple once — the reading order is still 1 → 8. The signature length must divide by `2 × pages per side`,
+which is why the app rounds an auto signature up (e.g. a 10-page document at 4 per side uses a 16-position
+signature and adds 6 blanks).
 
-This is real imposition, not sequential N-up: the exported page order is the table above. The behaviour
+This is real imposition, not sequential N-up: the exported page order is the tables above. The behaviour
 is pinned by the tests in [shared/test/booklet.test.ts](shared/test/booklet.test.ts), including the
-8-page folding case and both nesting levels.
+8-page and 32-page quarto folding tables, 16-page octavo, and cut-and-nest levels.
 
 ---
 
@@ -358,14 +370,14 @@ From the repository root:
 
 ## Tests
 
-`npm test` runs **84 tests in 4 files** and takes about a second:
+`npm test` runs **95 tests in 4 files** and takes about two seconds:
 
 | File | Tests | Covers |
 | --- | --- | --- |
-| [shared/test/core.test.ts](shared/test/core.test.ts) | 19 | units, paper sizes, page-range parsing, defaults, marks geometry |
-| [shared/test/booklet.test.ts](shared/test/booklet.test.ts) | 26 | signature maths, the 8-page folding table, binding, creep, blanks, pages per side, copies per sheet, cut guides |
+| [shared/test/core.test.ts](shared/test/core.test.ts) | 21 | units, paper sizes, page-range parsing, defaults, sheet/page number marks geometry |
+| [shared/test/booklet.test.ts](shared/test/booklet.test.ts) | 33 | signature maths, 8-page and 32-page quarto folding, 16-page octavo, cut-and-nest, binding, creep, blanks, copies per sheet, cut guides |
 | [shared/test/nup.test.ts](shared/test/nup.test.ts) | 24 | grids, all five reading orders, spacing, alignment, scaling, page selection |
-| [server/test/export.test.ts](server/test/export.test.ts) | 15 | real PDFs written with pdf-lib: page count, geometry, rotation, metadata, nested booklets, duplicate forms, file naming |
+| [server/test/export.test.ts](server/test/export.test.ts) | 17 | real PDFs written with pdf-lib: page count, geometry, rotation, metadata, folded quarto & nested booklets, duplicate forms, file naming |
 
 The export tests build source PDFs on the fly, run the exporter, then reload the output and measure the
 resulting page boxes — so the tests prove the file, not just the plan.
