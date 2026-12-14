@@ -1,0 +1,71 @@
+name: Release Portable Windows Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Portable Windows Edition
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck, lint, and test
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Build portable Windows package
+        run: npm run package:portable
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintLayout-Studio-Portable
+          path: dist/PrintLayout-Studio-Portable.zip
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          $zip = "dist/PrintLayout-Studio-Portable.zip"
+          if (-not (Test-Path $zip)) { throw "Missing $zip" }
+
+          $exists = $false
+          try {
+            gh release view $env:TAG_NAME | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch {
+            $exists = $false
+          }
+
+          if ($exists) {
+            gh release upload $env:TAG_NAME $zip --clobber
+          } else {
+            gh release create $env:TAG_NAME $zip --title "PrintLayout Studio $env:TAG_NAME (Portable Windows)" --generate-notes
+          }
