@@ -99,6 +99,25 @@ npm start         # http://localhost:8787
 
 Open **http://localhost:8787**.
 
+### Portable Windows build (no Node.js required)
+
+To package a self-contained portable folder and `.zip` that runs on any Windows 10/11 PC without installing
+Node.js or npm:
+
+```bash
+npm run package:portable
+```
+
+This builds everything, bundles the server with `esbuild`, and creates:
+
+- `dist/PrintLayout-Studio-Portable/` — copy to any PC or USB drive and double-click `PrintLayout-Studio.exe`
+  (or `Start PrintLayout Studio.bat`):
+  - Automatically starts the bundled local server (`runtime/node.exe` + `runtime/server.cjs`) and opens your
+    default browser.
+  - Reuses `http://127.0.0.1:8787` if already running, or picks a free port automatically if `8787` is busy.
+  - Keeps saved layout templates portable inside `data/templates.json`.
+- `dist/PrintLayout-Studio-Portable.zip` — ready-to-share archive (~37 MB).
+
 `npm run dev` builds the shared engine first, then starts three watchers: `shared` (TypeScript watch),
 `server` (`tsx watch`) and `client` (`vite`). Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop it; on Windows the
 launcher kills each child's whole process tree, because stopping the `npm.cmd` wrapper alone would leave
@@ -291,18 +310,20 @@ is pinned by the tests in [shared/test/booklet.test.ts](shared/test/booklet.test
 - **Top bar** — app name, the loaded document name (`sample-a4-20-pages.pdf`),
   **Reset settings**, and an **info symbol (ⓘ)** on the right.
 - **Left column** — the document card (name, page count, size, mixed page sizes, rotated-page notice,
-  Replace / Remove) followed by 7 collapsible setting sections: Layout, Sheet size, Pages to print,
-  Margins/gutters/alignment, Scaling and rotation, Double-sided printing, Printing marks.
-- **Centre** — the live sheet preview: summary badges, sheet navigation (first/previous/number/next/last),
-  Front/Back, signature indicator, zoom (buttons, percentage, fit-to-screen), guide toggles for margins,
-  cell grid and page labels, and a horizontal strip of every sheet.
-- **Right column** — Export: scope, output file name, summary, **Generate print-ready PDF**, the download
-  cards, and *How to print this* with plain-language steps and folding notes.
-- **The ⓘ info symbol opens the About page**, which shows the overview description, the version badge
-  (`Version v0.1.0`), the MIT/open-source statement, what the app does, the author card linking to
-  [github.com/Syed-Hamza13](https://github.com/Syed-Hamza13), links to the repository, **Report an issue**
-  and the source tree, and the **Gmail contact** (`syed13hamza@gmail.com`). Press <kbd>Esc</kbd> or click
-  the backdrop to close it.
+  Replace / Remove), **Templates** (save, update, apply, delete presets), followed by 7 collapsible setting
+  sections: Layout, Sheet size, Pages to print, Margins/gutters/alignment, Scaling and rotation, Double-sided
+  printing, Printing marks.
+- **Centre** — the live sheet preview: summary badges, **3D Fold & Flip Preview** button (in booklet mode —
+  with step-by-step folding, `Slow / Normal / Fast` animation speed, and realistic 3D page flipping), sheet
+  navigation (first/previous/number/next/last), Front/Back, signature indicator, zoom, guide toggles for
+  margins/cells/page labels, a collapsible animated corner notices bell, and a horizontal strip of every sheet.
+- **Right column** — Export: **Quick apply template**, scope, output file name, summary, **Preview Fold & Flip
+  Book** (booklet mode), **Generate print-ready PDF**, the download cards, and *How to print this* with
+  plain-language steps and folding notes.
+- **The ⓘ info symbol opens the About page**, which shows the free & open-source overview, badges, what the app
+  does, the author card linking to [github.com/Syed-Hamza13](https://github.com/Syed-Hamza13), **Idea & Special
+  Thanks** (`Tariq Khan`), links to the repository, **Report an issue**, the source tree, and **Gmail contact**
+  (`syed13hamza@gmail.com`). Press <kbd>Esc</kbd> or click the backdrop to close it.
 - **Small screens** — below the `xl` breakpoint the columns stack into one, the settings move into a drawer
   opened by the ☰ button in the top bar, and the export panel sits under the preview.
 
@@ -319,6 +340,9 @@ All optional. Read in [server/src/config/env.ts](server/src/config/env.ts).
 | `MAX_UPLOAD_MB` | `60` | Upload limit. Larger PDFs are rejected with a clear message. |
 | `TMP_DIR` | `<repo>/tmp` | Where uploads and generated files are stored. |
 | `DATA_DIR` | `<repo>/data` | Where persistent saved templates (`templates.json`) are stored. |
+| `CLIENT_DIST` | `<repo>/client/dist` | Built frontend directory served by Express. |
+| `CLIENT_PUBLIC` | `<repo>/client/public` | Public static assets (such as custom logos) served ahead of `CLIENT_DIST`. |
+| `PRINTLAYOUT_ROOT` | `<repo>` | Base directory used to resolve default folders in portable builds. |
 | `TMP_TTL_MINUTES` | `120` | Age after which the sweeper deletes abandoned uploads and exports. |
 
 To expose the tool on a LAN (not recommended — there is no authentication): `HOST=0.0.0.0 npm start`.
@@ -346,7 +370,8 @@ client/   React + Vite + Tailwind — UI and canvas preview
   src/services/      API client, PDF.js thumbnails, canvas sheet renderer
   src/components/    upload, document, settings, preview, export, about, layout, common
 samples/  three test PDFs (see below)
-scripts/dev.mjs      starts shared watch + server + Vite together
+scripts/dev.mjs             starts shared watch + server + Vite together
+scripts/package-portable.mjs builds the standalone Windows portable folder + .zip
 ```
 
 The important design rule: **the browser preview and the PDF export call the same `buildPlan()`**, so the
@@ -390,6 +415,7 @@ From the repository root:
 | --- | --- |
 | `npm run dev` | Build shared, then run shared watch + API + Vite. |
 | `npm run build` | Compile shared → build the client bundle → compile the server. |
+| `npm run package:portable` | Build everything and bundle `dist/PrintLayout-Studio-Portable/` + `.zip` for Windows. |
 | `npm start` | Run `server/dist/server.js`, which also serves `client/dist`. |
 | `npm test` | Run the Vitest suite once. |
 | `npm run test:watch` | Watch mode. |

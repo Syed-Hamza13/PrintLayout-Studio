@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -29,9 +29,9 @@ const FOLD_TIMINGS: Record<
   FoldSpeed,
   { label: string; cssMs: number; startMs: number; stepMs: number; settleMs: number }
 > = {
-  slow: { label: 'Slow', cssMs: 1400, startMs: 800, stepMs: 1750, settleMs: 1200 },
-  normal: { label: 'Normal', cssMs: 700, startMs: 500, stepMs: 950, settleMs: 800 },
-  fast: { label: 'Fast', cssMs: 360, startMs: 260, stepMs: 480, settleMs: 420 },
+  slow: { label: 'Slow', cssMs: 1400, startMs: 900, stepMs: 1750, settleMs: 1200 },
+  normal: { label: 'Normal', cssMs: 700, startMs: 650, stepMs: 1050, settleMs: 850 },
+  fast: { label: 'Fast', cssMs: 360, startMs: 380, stepMs: 520, settleMs: 450 },
 };
 
 interface Props {
@@ -88,6 +88,8 @@ export function SheetFoldStage({
   const [autoAdvance, setAutoAdvance] = useState(autoAdvanceToBook);
   const [showBack, setShowBack] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
+  // When replaying from a folded step, wait for the sheet to unfold completely flat + pause before folding again.
+  const waitForUnfoldRef = useRef(false);
 
   const timing = FOLD_TIMINGS[speed];
   const transitionStyle = { transitionDuration: `${timing.cssMs}ms` };
@@ -100,6 +102,7 @@ export function SheetFoldStage({
   const backRot = sheet?.back?.rotation ?? 0;
 
   useEffect(() => {
+    waitForUnfoldRef.current = false;
     setStep(0);
     setShowBack(false);
     setPlaying(autoStart);
@@ -110,7 +113,11 @@ export function SheetFoldStage({
     if (!playing) return;
 
     if (step === 0) {
-      const startDelay = window.setTimeout(() => setStep(1), timing.startMs);
+      const delay = waitForUnfoldRef.current ? timing.cssMs + timing.startMs : timing.startMs;
+      const startDelay = window.setTimeout(() => {
+        waitForUnfoldRef.current = false;
+        setStep(1);
+      }, delay);
       return () => window.clearTimeout(startDelay);
     }
 
@@ -163,6 +170,7 @@ export function SheetFoldStage({
   const replay = () => {
     setShowBack(false);
     setAutoAdvance(false);
+    waitForUnfoldRef.current = step > 0;
     setStep(0);
     setPlaying(true);
   };
