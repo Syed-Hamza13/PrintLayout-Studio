@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, FlipHorizontal2, Pause, Play, RotateCcw, Scissors } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FlipHorizontal2,
+  Gauge,
+  Pause,
+  Play,
+  RotateCcw,
+  Scissors,
+} from 'lucide-react';
 import {
   isOctavoFoldBooklet,
   isQuartoFoldBooklet,
@@ -13,6 +23,17 @@ import type { HiResPageController } from '../../hooks/use-hires-pages';
 import { Badge, Button, IconButton } from '../common/ui';
 import { BookPageGraphic } from './BookPageGraphic';
 
+export type FoldSpeed = 'slow' | 'normal' | 'fast';
+
+const FOLD_TIMINGS: Record<
+  FoldSpeed,
+  { label: string; cssMs: number; startMs: number; stepMs: number; settleMs: number }
+> = {
+  slow: { label: 'Slow', cssMs: 1400, startMs: 800, stepMs: 1750, settleMs: 1200 },
+  normal: { label: 'Normal', cssMs: 700, startMs: 500, stepMs: 950, settleMs: 800 },
+  fast: { label: 'Fast', cssMs: 360, startMs: 260, stepMs: 480, settleMs: 420 },
+};
+
 interface Props {
   plan: ImpositionPlan;
   config: LayoutConfig;
@@ -21,7 +42,10 @@ interface Props {
   onSheetChange: (index: number) => void;
   onCompleteToBook: (sheetIndex: number) => void;
   autoStart?: boolean;
+  autoAdvanceToBook?: boolean;
   active?: boolean;
+  speed: FoldSpeed;
+  onSpeedChange: (speed: FoldSpeed) => void;
 }
 
 interface CellPair {
@@ -36,8 +60,8 @@ function uncompensate(page: PlacedPage | null, backSideRot: 0 | 180): PageRotati
 }
 
 /**
- * Interactive 3D folding animation stage. Plays automatically when opened and transitions
- * smoothly into the interactive FlipBook as soon as the final spine fold completes.
+ * Interactive 3D folding animation stage. All fold steps, speed, playback, and sheet
+ * inspection controls sit cleanly at the top above the full-height 3D folding stage.
  */
 export function SheetFoldStage({
   plan,
@@ -47,7 +71,10 @@ export function SheetFoldStage({
   onSheetChange,
   onCompleteToBook,
   autoStart = true,
+  autoAdvanceToBook = false,
   active = true,
+  speed,
+  onSpeedChange,
 }: Props) {
   const quarto = isQuartoFoldBooklet(config.booklet);
   const octavo = isOctavoFoldBooklet(config.booklet);
@@ -58,8 +85,12 @@ export function SheetFoldStage({
   const maxStep = octavo ? 3 : quarto || cutNest ? 2 : 1;
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(autoStart);
+  const [autoAdvance, setAutoAdvance] = useState(autoAdvanceToBook);
   const [showBack, setShowBack] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
+
+  const timing = FOLD_TIMINGS[speed];
+  const transitionStyle = { transitionDuration: `${timing.cssMs}ms` };
 
   const safeSheetIndex = Math.min(sheetIndex, Math.max(0, plan.sheets.length - 1));
   const sheet = plan.sheets[safeSheetIndex];
@@ -68,62 +99,115 @@ export function SheetFoldStage({
   const backSlots = useMemo(() => sheet?.back?.pages.slice(0, slotsPerForm) ?? [], [sheet, slotsPerForm]);
   const backRot = sheet?.back?.rotation ?? 0;
 
-  // Start automatic fold sequence whenever the active sheet or autoStart resets.
   useEffect(() => {
     setStep(0);
     setShowBack(false);
     setPlaying(autoStart);
-  }, [safeSheetIndex, autoStart, quarto, octavo, cutNest]);
+    setAutoAdvance(autoAdvanceToBook);
+  }, [safeSheetIndex, autoStart, autoAdvanceToBook, quarto, octavo, cutNest]);
 
-  // Step-by-step progression; once maxStep finishes settling, smoothly hand off to FlipBook.
   useEffect(() => {
     if (!playing) return;
 
     if (step === 0) {
-      const startDelay = window.setTimeout(() => setStep(1), 520);
+      const startDelay = window.setTimeout(() => setStep(1), timing.startMs);
       return () => window.clearTimeout(startDelay);
     }
 
     if (step < maxStep) {
       const foldDelay = window.setTimeout(() => {
         setStep((prev) => Math.min(maxStep, prev + 1));
-      }, 950);
+      }, timing.stepMs);
       return () => window.clearTimeout(foldDelay);
     }
 
-    // Brief settle on the folded cover before morphing into the interactive FlipBook.
-    const finishDelay = window.setTimeout(() => {
-      setPlaying(false);
-      onCompleteToBook(safeSheetIndex);
-    }, 800);
-    return () => window.clearTimeout(finishDelay);
-  }, [playing, step, maxStep, onCompleteToBook, safeSheetIndex]);
+    if (autoAdvance) {
+      const finishDelay = window.setTimeout(() => {
+        setPlaying(false);
+        setAutoAdvance(false);
+        onCompleteToBook(safeSheetIndex);
+      }, timing.settleMs);
+      return () => window.clearTimeout(finishDelay);
+    }
 
-  // Allow pressing Right arrow / Enter to jump right into the FlipBook while active.
+    // Stay on the final folded state so the user can inspect or Replay as many times as needed.
+    setPlaying(false);
+  }, [playing, step, maxStep, timing, autoAdvance, onCompleteToBook, safeSheetIndex]);
+
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowRight' || event.key === 'Enter') {
+      if (event.key === 'ArrowRight') {
         event.preventDefault();
         setPlaying(false);
+        setAutoAdvance(false);
+        setShowBack(false);
+        setStep((prev) => Math.min(maxStep, prev + 1));
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setPlaying(false);
+        setAutoAdvance(false);
+        setShowBack(false);
+        setStep((prev) => Math.max(0, prev - 1));
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        setPlaying(false);
+        setAutoAdvance(false);
         onCompleteToBook(safeSheetIndex);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, onCompleteToBook, safeSheetIndex]);
+  }, [active, maxStep, onCompleteToBook, safeSheetIndex]);
 
   const replay = () => {
     setShowBack(false);
+    setAutoAdvance(false);
     setStep(0);
     setPlaying(true);
   };
 
-  const stepLabels = useMemo(() => {
-    if (octavo) return ['Flat 4×2 Sheet', '1. Horizontal Fold', '2. Half Vertical Fold', '3. Spine Fold'];
-    if (quarto) return ['Flat 2×2 Sheet', '1. Horizontal Fold', '2. Vertical Spine Fold'];
-    if (cutNest) return ['Flat Sheet', '1. Cut Sections', '2. Nest & Fold Spine'];
-    return ['Flat Spread Sheet', '1. Fold Spine'];
+  const prevStep = () => {
+    setPlaying(false);
+    setAutoAdvance(false);
+    setShowBack(false);
+    setStep((prev) => Math.max(0, prev - 1));
+  };
+
+  const nextStep = () => {
+    setPlaying(false);
+    setAutoAdvance(false);
+    setShowBack(false);
+    setStep((prev) => Math.min(maxStep, prev + 1));
+  };
+
+  const stepsInfo = useMemo(() => {
+    if (octavo) {
+      return [
+        { label: 'Flat 4×2 Sheet', guide: 'Printed sheet lying flat — top row is rotated 180°.' },
+        { label: '1. Horizontal Fold', guide: 'Top row folds behind bottom row, turning its pages upright.' },
+        { label: '2. Half Vertical Fold', guide: 'Outer half folds behind inner half along the center.' },
+        { label: '3. Spine Fold', guide: 'Final spine fold complete — ready to open and flip.' },
+      ];
+    }
+    if (quarto) {
+      return [
+        { label: 'Flat 2×2 Sheet', guide: 'Printed sheet lying flat — top row is rotated 180° upside down.' },
+        { label: '1. Horizontal Fold', guide: 'Top row folds behind bottom row along the amber line and turns upright.' },
+        { label: '2. Vertical Spine Fold', guide: 'Outer half folds behind cover along the blue spine — ready to flip!' },
+      ];
+    }
+    if (cutNest) {
+      return [
+        { label: 'Flat Sheet', guide: 'All spreads are upright — cut along the dashed red section lines.' },
+        { label: '1. Cut Sections', guide: 'Sections separated along cut guides so strips can nest.' },
+        { label: '2. Nest & Fold Spine', guide: 'Strips nested outermost-first and folded along the center spine.' },
+      ];
+    }
+    return [
+      { label: 'Flat Spread Sheet', guide: 'One spread per face — ready to fold along the center spine.' },
+      { label: '1. Fold Spine', guide: 'Center spine folded — front cover faces forward.' },
+    ];
   }, [octavo, quarto, cutNest]);
 
   if (!sheet) return null;
@@ -131,8 +215,8 @@ export function SheetFoldStage({
   const sheetAspect =
     plan.sheetSize.height > 0 && plan.sheetSize.width > 0 ? plan.sheetSize.width / plan.sheetSize.height : 0.707;
   const stageWidth = octavo
-    ? `min(calc(58vh * ${sheetAspect}), 86vw)`
-    : `min(calc(64vh * ${sheetAspect}), 84vw)`;
+    ? `min(calc(62vh * ${sheetAspect}), 86vw)`
+    : `min(calc(68vh * ${sheetAspect}), 84vw)`;
 
   const pairAt = (row: number, col: number): CellPair => {
     const cols = plan.grid.columns;
@@ -181,24 +265,160 @@ export function SheetFoldStage({
     );
   };
 
+  const currentGuide = stepsInfo[step]?.guide ?? '';
+
   return (
-    <div className="flex h-full flex-col items-center justify-between gap-2.5 overflow-hidden px-3 py-2.5">
-      {/* Top bar */}
-      <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="info">Folding Sheet {sheet.number} → Book</Badge>
+    <div className="flex h-full flex-col gap-2.5 overflow-hidden px-3 py-2.5">
+      {/* Unified Top Control Bar: Playback + Speed + Stepper together on left, Inspection + Book on right */}
+      <div className="flex w-full flex-col gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Left Unified Group: Auto Play + Reset + Speed + Guided Stepper side by side */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              onClick={() => {
+                setAutoAdvance(false);
+                if (playing) setPlaying(false);
+                else if (step >= maxStep) replay();
+                else {
+                  setShowBack(false);
+                  setPlaying(true);
+                }
+              }}
+            >
+              {playing ? <Pause size={14} /> : <Play size={14} />}
+              {playing ? 'Pause' : step >= maxStep ? 'Replay' : 'Auto Play'}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setPlaying(false);
+                setAutoAdvance(false);
+                setStep(0);
+              }}
+              disabled={step === 0}
+              title="Reset back to flat sheet"
+            >
+              <RotateCcw size={14} />
+            </Button>
+
+            <div
+              className="flex items-center gap-0.5 rounded-lg border border-ink-200 bg-ink-50 p-0.5"
+              title="Fold animation speed"
+            >
+              <Gauge size={13} className="mx-1 text-ink-500" />
+              {(['slow', 'normal', 'fast'] as FoldSpeed[]).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => {
+                    setAutoAdvance(false);
+                    onSpeedChange(opt);
+                  }}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    speed === opt
+                      ? 'bg-brand-600 text-white shadow-xs'
+                      : 'text-ink-600 hover:bg-white hover:text-ink-900'
+                  }`}
+                >
+                  {FOLD_TIMINGS[opt].label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-ink-200 bg-ink-50/80 p-1">
+              <IconButton
+                label="Previous fold step"
+                onClick={prevStep}
+                disabled={step === 0}
+                className="h-7 w-7 rounded-lg bg-white shadow-xs disabled:opacity-40"
+              >
+                <ChevronLeft size={15} />
+              </IconButton>
+
+              {stepsInfo.map((info, idx) => (
+                <div key={info.label} className="flex items-center gap-1">
+                  {idx > 0 && <span className="text-[11px] text-ink-300">→</span>}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlaying(false);
+                      setAutoAdvance(false);
+                      setShowBack(false);
+                      setStep(idx);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                      step === idx
+                        ? 'bg-brand-600 text-white shadow-xs'
+                        : idx < step
+                          ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
+                          : 'bg-white text-ink-600 hover:bg-ink-100'
+                    }`}
+                  >
+                    {info.label}
+                  </button>
+                </div>
+              ))}
+
+              <IconButton
+                label="Next fold step"
+                onClick={nextStep}
+                disabled={step >= maxStep}
+                className="h-7 w-7 rounded-lg bg-brand-600 text-white shadow-xs hover:bg-brand-700 hover:text-white disabled:opacity-40"
+              >
+                <ChevronRight size={15} />
+              </IconButton>
+            </div>
+          </div>
+
+          {/* Right Group: Sheet Inspection & Open Book */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <IconButton
+              label="Toggle page number badges"
+              onClick={() => setShowLabels((v) => !v)}
+              className={showLabels ? 'bg-brand-50 text-brand-700' : 'text-ink-400'}
+            >
+              <span className="px-1 text-[11px] font-bold">P#</span>
+            </IconButton>
+
+            <Button
+              size="sm"
+              onClick={() => {
+                setPlaying(false);
+                setAutoAdvance(false);
+                setShowBack((v) => !v);
+              }}
+              disabled={step > 0}
+              title={step > 0 ? 'Reset to flat sheet to inspect the back' : 'Flip flat sheet to inspect the back side'}
+            >
+              <FlipHorizontal2 size={14} />
+              {showBack ? 'Showing Back' : 'Peek Back'}
+            </Button>
+
+            <Button variant="primary" size="sm" onClick={() => onCompleteToBook(safeSheetIndex)}>
+              <BookOpen size={14} />
+              {step >= maxStep ? 'Open Flip Book →' : 'Skip to Book →'}
+            </Button>
+          </div>
+        </div>
+
+        {/* Guided Step Hint & Sheet Selector */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-1.5">
+          <Badge tone="info">
+            Sheet {sheet.number} · Step {step + 1} / {stepsInfo.length}
+          </Badge>
           {plan.sheets.length > 1 && (
-            <div className="flex items-center gap-1">
-              <span className="text-xs font-semibold text-ink-500">Sheet:</span>
+            <div className="flex items-center gap-1 rounded-lg bg-ink-50 px-1.5 py-0.5">
+              <span className="text-[11px] font-semibold text-ink-500">Sheet:</span>
               {plan.sheets.map((entry, idx) => (
                 <button
                   key={entry.number}
                   type="button"
                   onClick={() => onSheetChange(idx)}
-                  className={`rounded-md px-2 py-0.5 text-xs font-semibold transition ${
+                  className={`rounded px-1.5 py-0.5 text-xs font-semibold transition ${
                     idx === safeSheetIndex
                       ? 'bg-brand-600 text-white shadow-xs'
-                      : 'bg-ink-100 text-ink-700 hover:bg-ink-200'
+                      : 'text-ink-700 hover:bg-white'
                   }`}
                 >
                   {entry.number}
@@ -206,49 +426,16 @@ export function SheetFoldStage({
               ))}
             </div>
           )}
-          <span className="text-xs text-ink-600">
-            {quarto
-              ? 'Folding top row behind bottom, then folding spine into book…'
-              : octavo
-                ? 'Folding 3 times into a 16-page book section…'
-                : cutNest
-                  ? 'Cutting dashed sections, nesting strips, and folding spine…'
-                  : 'Folding spread along center spine…'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <IconButton
-            label="Toggle page number badges"
-            onClick={() => setShowLabels((v) => !v)}
-            className={showLabels ? 'bg-brand-50 text-brand-700' : 'text-ink-400'}
-          >
-            <span className="px-1 text-[11px] font-bold">P#</span>
-          </IconButton>
-          <Button
-            size="sm"
-            onClick={() => {
-              setPlaying(false);
-              setShowBack((v) => !v);
-            }}
-            disabled={step > 0}
-            title={step > 0 ? 'Reset to flat sheet to inspect the back' : 'Flip flat sheet to inspect the back side'}
-          >
-            <FlipHorizontal2 size={14} />
-            {showBack ? 'Showing Back' : 'Peek Back'}
-          </Button>
-          <Button variant="primary" size="sm" onClick={() => onCompleteToBook(safeSheetIndex)}>
-            <BookOpen size={14} />
-            Flip Book Now →
-          </Button>
+          <span className="text-xs font-medium text-ink-600">{currentGuide}</span>
         </div>
       </div>
 
-      {/* 3D Folding Stage (shares dark-slate studio background with FlipBook for seamless handoff) */}
+      {/* Full-Height 3D Folding Stage */}
       <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 p-6 shadow-inner">
         <div
-          className="relative transition-transform duration-700 ease-in-out"
+          className="relative transition-transform ease-in-out"
           style={{
+            ...transitionStyle,
             width: stageWidth,
             aspectRatio: String(sheetAspect),
             perspective: '2200px',
@@ -277,8 +464,9 @@ export function SheetFoldStage({
           {pagesPerSide === 2 && (
             <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
               <div
-                className="relative h-full w-1/2 transition-transform duration-700 ease-in-out"
+                className="relative h-full w-1/2 transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'right center',
                   transform:
@@ -288,8 +476,9 @@ export function SheetFoldStage({
                 {renderCell(pairAt(0, 0), 'Y', 's2-left')}
               </div>
               <div
-                className="relative h-full w-1/2 transition-transform duration-700 ease-in-out"
+                className="relative h-full w-1/2 transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'left center',
                   transform:
@@ -308,8 +497,9 @@ export function SheetFoldStage({
           {quarto && (
             <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
               <div
-                className="relative flex h-full w-1/2 flex-col transition-transform duration-700 ease-in-out"
+                className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'right center',
                   transform:
@@ -317,8 +507,9 @@ export function SheetFoldStage({
                 }}
               >
                 <div
-                  className="relative h-1/2 w-full transition-transform duration-700 ease-in-out"
+                  className="relative h-1/2 w-full transition-transform ease-in-out"
                   style={{
+                    ...transitionStyle,
                     transformStyle: 'preserve-3d',
                     transformOrigin: 'bottom center',
                     transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
@@ -332,8 +523,9 @@ export function SheetFoldStage({
               </div>
 
               <div
-                className="relative flex h-full w-1/2 flex-col transition-transform duration-700 ease-in-out"
+                className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'left center',
                   transform:
@@ -341,8 +533,9 @@ export function SheetFoldStage({
                 }}
               >
                 <div
-                  className="relative h-1/2 w-full transition-transform duration-700 ease-in-out"
+                  className="relative h-1/2 w-full transition-transform ease-in-out"
                   style={{
+                    ...transitionStyle,
                     transformStyle: 'preserve-3d',
                     transformOrigin: 'bottom center',
                     transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
@@ -368,8 +561,9 @@ export function SheetFoldStage({
           {octavo && (
             <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
               <div
-                className="relative flex h-full w-1/2 transition-transform duration-700 ease-in-out"
+                className="relative flex h-full w-1/2 transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'right center',
                   transform:
@@ -379,16 +573,18 @@ export function SheetFoldStage({
                 {[0, 1].map((col) => (
                   <div
                     key={col}
-                    className="relative flex h-full w-1/2 flex-col transition-transform duration-700 ease-in-out"
+                    className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
                     style={{
+                      ...transitionStyle,
                       transformStyle: 'preserve-3d',
                       transformOrigin: col === 1 ? 'left center' : undefined,
                       transform: step >= 3 && col === 1 ? 'translateZ(-3px) rotateY(180deg)' : undefined,
                     }}
                   >
                     <div
-                      className="relative h-1/2 w-full transition-transform duration-700 ease-in-out"
+                      className="relative h-1/2 w-full transition-transform ease-in-out"
                       style={{
+                        ...transitionStyle,
                         transformStyle: 'preserve-3d',
                         transformOrigin: 'bottom center',
                         transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
@@ -404,8 +600,9 @@ export function SheetFoldStage({
               </div>
 
               <div
-                className="relative flex h-full w-1/2 transition-transform duration-700 ease-in-out"
+                className="relative flex h-full w-1/2 transition-transform ease-in-out"
                 style={{
+                  ...transitionStyle,
                   transformStyle: 'preserve-3d',
                   transformOrigin: 'left center',
                   transform:
@@ -415,16 +612,18 @@ export function SheetFoldStage({
                 {[2, 3].map((col) => (
                   <div
                     key={col}
-                    className="relative flex h-full w-1/2 flex-col transition-transform duration-700 ease-in-out"
+                    className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
                     style={{
+                      ...transitionStyle,
                       transformStyle: 'preserve-3d',
                       transformOrigin: col === 2 ? 'right center' : undefined,
                       transform: step >= 3 && col === 2 ? 'translateZ(-3px) rotateY(-180deg)' : undefined,
                     }}
                   >
                     <div
-                      className="relative h-1/2 w-full transition-transform duration-700 ease-in-out"
+                      className="relative h-1/2 w-full transition-transform ease-in-out"
                       style={{
+                        ...transitionStyle,
                         transformStyle: 'preserve-3d',
                         transformOrigin: 'bottom center',
                         transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
@@ -449,16 +648,18 @@ export function SheetFoldStage({
                 return (
                   <div
                     key={row}
-                    className="relative flex w-full transition-transform duration-700 ease-in-out"
+                    className="relative flex w-full transition-transform ease-in-out"
                     style={{
+                      ...transitionStyle,
                       height: `${100 / plan.grid.rows}%`,
                       transformStyle: 'preserve-3d',
                       transform: `translateY(${offsetPct}%) translateZ(${step >= 2 ? -row * 3 : 0}px)`,
                     }}
                   >
                     <div
-                      className="relative h-full w-1/2 transition-transform duration-700 ease-in-out"
+                      className="relative h-full w-1/2 transition-transform ease-in-out"
                       style={{
+                        ...transitionStyle,
                         transformStyle: 'preserve-3d',
                         transformOrigin: 'right center',
                         transform: step >= 2 && !rtl ? 'rotateY(-180deg)' : 'rotateY(0deg)',
@@ -467,8 +668,9 @@ export function SheetFoldStage({
                       {renderCell(pairAt(row, 0), 'Y', `cn-${row}-0`)}
                     </div>
                     <div
-                      className="relative h-full w-1/2 transition-transform duration-700 ease-in-out"
+                      className="relative h-full w-1/2 transition-transform ease-in-out"
                       style={{
+                        ...transitionStyle,
                         transformStyle: 'preserve-3d',
                         transformOrigin: 'left center',
                         transform: step >= 2 && rtl ? 'rotateY(180deg)' : 'rotateY(0deg)',
@@ -489,62 +691,6 @@ export function SheetFoldStage({
             </div>
           )}
         </div>
-      </div>
-
-      {/* Bottom controls */}
-      <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            onClick={() => {
-              if (playing) setPlaying(false);
-              else if (step >= maxStep) replay();
-              else setPlaying(true);
-            }}
-          >
-            {playing ? <Pause size={14} /> : <Play size={14} />}
-            {playing ? 'Pause' : step >= maxStep ? 'Replay' : 'Play'}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              setPlaying(false);
-              setStep(0);
-            }}
-            disabled={step === 0}
-          >
-            <RotateCcw size={14} />
-            Reset
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1">
-          {stepLabels.map((label, idx) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => {
-                setPlaying(false);
-                setShowBack(false);
-                setStep(idx);
-              }}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                step === idx
-                  ? 'bg-brand-600 text-white shadow-xs'
-                  : idx < step
-                    ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
-                    : 'bg-ink-100 text-ink-600 hover:bg-ink-200'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <Button variant="primary" size="sm" onClick={() => onCompleteToBook(safeSheetIndex)}>
-          <BookOpen size={14} />
-          Skip to Book →
-        </Button>
       </div>
     </div>
   );

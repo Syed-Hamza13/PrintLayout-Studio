@@ -11,7 +11,7 @@ import { useHiResPages } from '../../hooks/use-hires-pages';
 import type { ThumbnailMap } from '../../services/thumbnails';
 import { Badge, IconButton } from '../common/ui';
 import { FlipBookViewer } from './FlipBookViewer';
-import { SheetFoldStage } from './SheetFoldStage';
+import { SheetFoldStage, type FoldSpeed } from './SheetFoldStage';
 
 type PreviewPhase = 'folding' | 'flipbook';
 
@@ -35,12 +35,15 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
   const [activeLeaf, setActiveLeaf] = useState(0);
   const [flipSeed, setFlipSeed] = useState(0);
   const [foldSeed, setFoldSeed] = useState(0);
+  const [foldAutoStart, setFoldAutoStart] = useState(true);
+  const [foldSpeed, setFoldSpeed] = useState<FoldSpeed>('normal');
 
   useEffect(() => {
     if (open) {
       setPhase('folding');
       setSheetIndex(0);
       setActiveLeaf(0);
+      setFoldAutoStart(true);
       setFoldSeed((n) => n + 1);
       setFlipSeed((n) => n + 1);
     }
@@ -98,6 +101,8 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
 
   const handleReplayFold = useCallback((targetSheetIdx: number) => {
     setSheetIndex(targetSheetIdx);
+    // Start replay paused at Flat Sheet so the user can step through one fold at a time or hit Auto Play.
+    setFoldAutoStart(false);
     setFoldSeed((n) => n + 1);
     setPhase('folding');
   }, []);
@@ -187,8 +192,11 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
               sheetIndex={sheetIndex}
               onSheetChange={setSheetIndex}
               onCompleteToBook={handleCompleteToBook}
-              autoStart
+              autoStart={foldAutoStart}
+              autoAdvanceToBook={foldAutoStart}
               active={phase === 'folding'}
+              speed={foldSpeed}
+              onSpeedChange={setFoldSpeed}
             />
           </div>
         </div>
