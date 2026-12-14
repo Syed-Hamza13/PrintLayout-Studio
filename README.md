@@ -13,6 +13,8 @@ export a print-ready PDF that keeps the original vector content.
 - **Repository:** <https://github.com/Syed-Hamza13/PrintLayout-Studio> · [Issues](https://github.com/Syed-Hamza13/PrintLayout-Studio/issues) · [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases)
 - **Version:** 0.1.0
 
+> **Windows users (No Node.js required):** Download **`PrintLayout-Studio-Portable.zip`** directly from the [Latest Release](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest), extract it anywhere, and double-click **`PrintLayout-Studio.exe`** — your browser opens automatically!
+
 ---
 
 ## Interface preview
@@ -71,10 +73,12 @@ export a print-ready PDF that keeps the original vector content.
 
 ## Requirements
 
-- **Node.js 20 or newer** (`"node": ">=20"` in the root [package.json](package.json)). Verified on Node v24.21.0 with npm 11.19.0.
-- **npm** (the project is an npm workspaces monorepo — yarn and pnpm are not configured).
-- A modern desktop browser (Chrome, Edge, Firefox or Safari). The preview uses PDF.js and the Canvas 2D API.
-- Nothing else: no database, no Docker, no native build tools, no internet access at runtime.
+- **For Portable Windows Users:** Just Windows 10/11 and a web browser — download `PrintLayout-Studio-Portable.zip` from [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) (no Node.js or installation needed).
+- **For Developers / Running from Source:**
+  - **Node.js 20 or newer** (`"node": ">=20"` in the root [package.json](package.json)). Verified on Node v24.21.0 with npm 11.19.0.
+  - **npm** (the project is an npm workspaces monorepo — yarn and pnpm are not configured).
+  - A modern desktop browser (Chrome, Edge, Firefox or Safari). The preview uses PDF.js and the Canvas 2D API.
+  - Nothing else: no database, no Docker, no native build tools, no internet access at runtime.
 
 ---
 
