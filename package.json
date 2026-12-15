@@ -39,6 +39,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm run build --workspace @printlayout/shared && npm run build --workspace @printlayout/client && npm run build --workspace @printlayout/server",
     "package:portable": "node scripts/package-portable.mjs",
+    "package:installer": "node scripts/package-installer.mjs",
     "start": "node server/dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",

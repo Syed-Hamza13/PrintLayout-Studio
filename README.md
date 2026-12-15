@@ -13,7 +13,7 @@ export a print-ready PDF that keeps the original vector content.
 - **Repository:** <https://github.com/Syed-Hamza13/PrintLayout-Studio> · [Issues](https://github.com/Syed-Hamza13/PrintLayout-Studio/issues) · [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases)
 - **Version:** 0.1.0
 
-> **Windows users (No Node.js required):** Download **`PrintLayout-Studio-Portable.zip`** directly from the [Latest Release](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest), extract it anywhere, and double-click **`PrintLayout-Studio.exe`** — your browser opens automatically!
+> **Windows users (No Node.js required):** Download **`PrintLayout-Studio-Setup.exe`** (installer with Desktop shortcut) or **`PrintLayout-Studio-Portable.zip`** from the [Latest Release](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) — your browser opens automatically!
 
 ---
 
@@ -73,7 +73,7 @@ export a print-ready PDF that keeps the original vector content.
 
 ## Requirements
 
-- **For Portable Windows Users:** Just Windows 10/11 and a web browser — download `PrintLayout-Studio-Portable.zip` from [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) (no Node.js or installation needed).
+- **For Portable Windows Users:** Just Windows 10/11 and a web browser — download `PrintLayout-Studio-Setup.exe` or `PrintLayout-Studio-Portable.zip` from [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) (no Node.js or installation needed).
 - **For Developers / Running from Source:**
   - **Node.js 20 or newer** (`"node": ">=20"` in the root [package.json](package.json)). Verified on Node v24.21.0 with npm 11.19.0.
   - **npm** (the project is an npm workspaces monorepo — yarn and pnpm are not configured).
@@ -103,7 +103,7 @@ npm start         # http://localhost:8787
 
 Open **http://localhost:8787**.
 
-### Portable Windows build (no Node.js required)
+### Windows Installer & Portable build (no Node.js required)
 
 To package a self-contained portable folder and `.zip` that runs on any Windows 10/11 PC without installing
 Node.js or npm:
@@ -121,6 +121,14 @@ This builds everything, bundles the server with `esbuild`, and creates:
   - Reuses `http://127.0.0.1:8787` if already running, or picks a free port automatically if `8787` is busy.
   - Keeps saved layout templates portable inside `data/templates.json`.
 - `dist/PrintLayout-Studio-Portable.zip` — ready-to-share archive (~37 MB).
+
+To also compile the full Windows installer (`dist/PrintLayout-Studio-Setup.exe` with Desktop & Start Menu
+shortcuts, per-user install, and uninstaller — requires [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+locally, or runs automatically in GitHub Actions on tag push):
+
+```bash
+npm run package:installer
+```
 
 `npm run dev` builds the shared engine first, then starts three watchers: `shared` (TypeScript watch),
 `server` (`tsx watch`) and `client` (`vite`). Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop it; on Windows the
@@ -420,6 +428,7 @@ From the repository root:
 | `npm run dev` | Build shared, then run shared watch + API + Vite. |
 | `npm run build` | Compile shared → build the client bundle → compile the server. |
 | `npm run package:portable` | Build everything and bundle `dist/PrintLayout-Studio-Portable/` + `.zip` for Windows. |
+| `npm run package:installer` | Compile `dist/PrintLayout-Studio-Setup.exe` via Inno Setup 6 (Desktop & Start Menu shortcuts). |
 | `npm start` | Run `server/dist/server.js`, which also serves `client/dist`. |
 | `npm test` | Run the Vitest suite once. |
 | `npm run test:watch` | Watch mode. |
