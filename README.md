@@ -123,12 +123,12 @@ npm run package:portable
 
 This builds everything, bundles the server with `esbuild`, and creates:
 
-- `dist/PrintLayout-Studio-Portable/` — copy to any PC or USB drive and double-click `PrintLayout-Studio.exe`
-  (or `Start PrintLayout Studio.bat`):
-  - Automatically starts the bundled local server (`runtime/node.exe` + `runtime/server.cjs`) and opens your
-    default browser.
+- `dist/PrintLayout-Studio-Portable/` — copy to any PC or USB drive and double-click `PrintLayout-Studio.exe`:
+  - Runs silently in the background with a system tray icon near the Windows clock (no black Command Prompt window) and opens your default browser automatically.
+  - Right-click the tray icon anytime to reopen the browser tab, open your templates folder, or stop the server (`Stop & Exit PrintLayout Studio`).
   - Reuses `http://127.0.0.1:8787` if already running, or picks a free port automatically if `8787` is busy.
   - Keeps saved layout templates portable inside `data/templates.json`.
+  - (`Start PrintLayout Studio.bat` stays included if you ever want a terminal window for live logs.)
 - `dist/PrintLayout-Studio-Portable.zip` — ready-to-share archive (~37 MB).
 
 To also compile the full Windows installer (`dist/PrintLayout-Studio-Setup.exe` with Desktop & Start Menu

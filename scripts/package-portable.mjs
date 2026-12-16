@@ -64,12 +64,14 @@ function buildIcoFromPng(pngPath, icoPath) {
 
 const LAUNCHER_CS = `using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PrintLayout Studio")]
 [assembly: AssemblyDescription("Local PDF N-up and Booklet Imposition Tool")]
@@ -80,23 +82,42 @@ using System.Threading;
 [assembly: AssemblyFileVersion("${assemblyVersion}")]
 
 namespace PrintLayoutPortable {
-  class Program {
+  class HiddenHostForm : Form {
+    public HiddenHostForm() {
+      ShowInTaskbar = false;
+      Text = "PrintLayout Studio";
+    }
+    protected override void SetVisibleCore(bool value) {
+      if (!IsHandleCreated) CreateHandle();
+      base.SetVisibleCore(false);
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+      Program.ShutdownCleanly();
+      base.OnFormClosing(e);
+    }
+  }
+
+  static class Program {
     private static Process serverProc;
     private static volatile bool shuttingDown = false;
+    private static NotifyIcon trayIcon;
+    private static string activePortFile;
+    private static string activeUrl;
 
-    private delegate bool ConsoleCtrlDelegate(int ctrlType);
-    private static ConsoleCtrlDelegate ctrlHandler;
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetConsoleCtrlHandler(ConsoleCtrlDelegate handler, bool add);
-
-    private static bool OnConsoleEvent(int ctrlType) {
-      shuttingDown = true;
+    public static void ShutdownCleanly() {
+      try {
+        if (trayIcon != null) trayIcon.Visible = false;
+      } catch { }
       StopServer();
-      return false;
     }
 
     private static void StopServer() {
+      shuttingDown = true;
+      try {
+        if (!string.IsNullOrEmpty(activePortFile) && File.Exists(activePortFile)) {
+          File.Delete(activePortFile);
+        }
+      } catch { }
       try {
         if (serverProc != null && !serverProc.HasExited) {
           serverProc.Kill();
@@ -108,7 +129,7 @@ namespace PrintLayoutPortable {
     private static bool IsPrintLayoutRunning(int port) {
       try {
         var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/health");
-        req.Timeout = 800;
+        req.Timeout = 700;
         req.Method = "GET";
         using (var res = (HttpWebResponse)req.GetResponse())
         using (var reader = new StreamReader(res.GetResponseStream())) {
@@ -118,6 +139,19 @@ namespace PrintLayoutPortable {
       } catch {
         return false;
       }
+    }
+
+    private static int FindRunningPort(string portFilePath) {
+      if (IsPrintLayoutRunning(8787)) return 8787;
+      try {
+        if (File.Exists(portFilePath)) {
+          int savedPort;
+          if (int.TryParse(File.ReadAllText(portFilePath).Trim(), out savedPort) && savedPort > 0) {
+            if (IsPrintLayoutRunning(savedPort)) return savedPort;
+          }
+        }
+      } catch { }
+      return 0;
     }
 
     private static bool IsPortAvailable(int port) {
@@ -145,9 +179,14 @@ namespace PrintLayoutPortable {
     private static void OpenBrowser(string url) {
       try {
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-      } catch {
-        Console.WriteLine("Open this address in your browser: " + url);
-      }
+      } catch { }
+    }
+
+    private static void OpenFolder(string folderPath) {
+      try {
+        Directory.CreateDirectory(folderPath);
+        Process.Start(new ProcessStartInfo(folderPath) { UseShellExecute = true });
+      } catch { }
     }
 
     private static bool IsWritableDir(string dir) {
@@ -162,13 +201,17 @@ namespace PrintLayoutPortable {
       }
     }
 
+    [STAThread]
     static int Main(string[] args) {
-      Console.Title = "PrintLayout Studio";
+      Application.EnableVisualStyles();
+      Application.SetCompatibleTextRenderingDefault(false);
+
       string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\\\', '/');
       string runtimeDir = Path.Combine(baseDir, "runtime");
       string nodeExe = Path.Combine(runtimeDir, "node.exe");
       string serverScript = Path.Combine(runtimeDir, "server.cjs");
       string clientDir = Path.Combine(runtimeDir, "client");
+      string iconPath = Path.Combine(runtimeDir, "app.ico");
       bool isPortable = File.Exists(Path.Combine(baseDir, "portable.flag"));
 
       string localUserData = Path.Combine(
@@ -183,33 +226,30 @@ namespace PrintLayoutPortable {
         ? Path.Combine(baseDir, "tmp")
         : Path.Combine(localUserData, "tmp");
 
+      activePortFile = Path.Combine(localUserData, "active-port.txt");
+
       if (!File.Exists(nodeExe) || !File.Exists(serverScript) || !File.Exists(Path.Combine(clientDir, "index.html"))) {
-        Console.ForegroundColor = ConsoleColor.Red;
-        Console.WriteLine("PrintLayout Studio runtime files are missing.");
-        Console.ResetColor();
-        Console.WriteLine("Keep PrintLayout-Studio.exe together with the \\"runtime\\" folder.");
-        Console.WriteLine("Press any key to exit...");
-        Console.ReadKey(true);
+        MessageBox.Show(
+          "PrintLayout Studio runtime files are missing.\\n\\nKeep PrintLayout-Studio.exe together with the \\"runtime\\" folder.",
+          "PrintLayout Studio",
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Error
+        );
         return 1;
       }
 
-      if (IsPrintLayoutRunning(8787)) {
-        string existingUrl = "http://127.0.0.1:8787";
-        Console.WriteLine("PrintLayout Studio is already running at " + existingUrl);
-        OpenBrowser(existingUrl);
-        Thread.Sleep(600);
+      int existingPort = FindRunningPort(activePortFile);
+      if (existingPort > 0) {
+        OpenBrowser("http://127.0.0.1:" + existingPort);
         return 0;
       }
 
+      Directory.CreateDirectory(localUserData);
       Directory.CreateDirectory(dataDir);
       Directory.CreateDirectory(tmpDir);
 
       int port = PickPort(8787);
-      string url = "http://127.0.0.1:" + port;
-
-      ctrlHandler = new ConsoleCtrlDelegate(OnConsoleEvent);
-      SetConsoleCtrlHandler(ctrlHandler, true);
-      AppDomain.CurrentDomain.ProcessExit += (s, e) => StopServer();
+      activeUrl = "http://127.0.0.1:" + port;
 
       var psi = new ProcessStartInfo {
         FileName = nodeExe,
@@ -217,6 +257,7 @@ namespace PrintLayoutPortable {
         WorkingDirectory = baseDir,
         UseShellExecute = false,
         CreateNoWindow = true,
+        WindowStyle = ProcessWindowStyle.Hidden,
         RedirectStandardOutput = true,
         RedirectStandardError = true
       };
@@ -228,27 +269,25 @@ namespace PrintLayoutPortable {
       psi.EnvironmentVariables["DATA_DIR"] = dataDir;
       psi.EnvironmentVariables["TMP_DIR"] = tmpDir;
 
-      Console.WriteLine("======================================================");
-      Console.WriteLine("  PrintLayout Studio (Local & Offline)");
-      Console.WriteLine("======================================================");
-      Console.WriteLine("  URL:       " + url);
-      Console.WriteLine("  Templates: " + Path.Combine(dataDir, "templates.json"));
-      Console.WriteLine("");
-      Console.WriteLine("  Starting local server and opening your browser...");
-      Console.WriteLine("  Keep this window open while using the app.");
-      Console.WriteLine("  Close this window or press Ctrl+C to stop.");
-      Console.WriteLine("======================================================");
-      Console.WriteLine("");
-
+      string logPath = Path.Combine(localUserData, "server.log");
       serverProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-      serverProc.OutputDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.WriteLine("  " + e.Data); };
-      serverProc.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.Error.WriteLine("  [err] " + e.Data); };
+      serverProc.OutputDataReceived += (s, e) => {
+        if (!string.IsNullOrEmpty(e.Data)) {
+          try { File.AppendAllText(logPath, e.Data + Environment.NewLine); } catch { }
+        }
+      };
+      serverProc.ErrorDataReceived += (s, e) => {
+        if (!string.IsNullOrEmpty(e.Data)) {
+          try { File.AppendAllText(logPath, "[err] " + e.Data + Environment.NewLine); } catch { }
+        }
+      };
+      try { File.WriteAllText(logPath, ""); } catch { }
       serverProc.Start();
       serverProc.BeginOutputReadLine();
       serverProc.BeginErrorReadLine();
 
       bool ready = false;
-      for (int i = 0; i < 100 && !shuttingDown && !serverProc.HasExited; i++) {
+      for (int i = 0; i < 100 && !serverProc.HasExited; i++) {
         if (IsPrintLayoutRunning(port)) {
           ready = true;
           break;
@@ -256,16 +295,80 @@ namespace PrintLayoutPortable {
         Thread.Sleep(150);
       }
 
-      if (ready) {
-        OpenBrowser(url);
-      } else if (!shuttingDown) {
-        Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine("  Server took too long to respond. Try opening: " + url);
-        Console.ResetColor();
+      if (!ready) {
+        StopServer();
+        MessageBox.Show(
+          "PrintLayout Studio failed to start its local server on port " + port + ".\\nCheck log: " + logPath,
+          "PrintLayout Studio",
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Error
+        );
+        return 1;
       }
 
-      serverProc.WaitForExit();
-      return shuttingDown ? 0 : serverProc.ExitCode;
+      try { File.WriteAllText(activePortFile, port.ToString()); } catch { }
+
+      Icon appIcon = SystemIcons.Application;
+      try {
+        if (File.Exists(iconPath)) appIcon = new Icon(iconPath);
+      } catch { }
+
+      var menu = new ContextMenuStrip();
+      var openItem = new ToolStripMenuItem("Open PrintLayout Studio");
+      openItem.Font = new Font(openItem.Font, FontStyle.Bold);
+      openItem.Click += (s, e) => OpenBrowser(activeUrl);
+
+      var templatesItem = new ToolStripMenuItem("Open Templates Folder");
+      templatesItem.Click += (s, e) => OpenFolder(dataDir);
+
+      var exitItem = new ToolStripMenuItem("Stop && Exit PrintLayout Studio");
+      exitItem.Click += (s, e) => {
+        if (trayIcon != null) trayIcon.Visible = false;
+        StopServer();
+        Application.Exit();
+      };
+
+      menu.Items.Add(openItem);
+      menu.Items.Add(templatesItem);
+      menu.Items.Add(new ToolStripSeparator());
+      menu.Items.Add(exitItem);
+
+      trayIcon = new NotifyIcon {
+        Icon = appIcon,
+        Text = "PrintLayout Studio (" + activeUrl + ")",
+        ContextMenuStrip = menu,
+        Visible = true
+      };
+      trayIcon.MouseClick += (s, e) => {
+        if (e.Button == MouseButtons.Left) OpenBrowser(activeUrl);
+      };
+      trayIcon.DoubleClick += (s, e) => OpenBrowser(activeUrl);
+
+      Application.ApplicationExit += (s, e) => {
+        if (trayIcon != null) trayIcon.Visible = false;
+        StopServer();
+      };
+      SystemEvents.SessionEnding += (s, e) => StopServer();
+
+      var hostForm = new HiddenHostForm();
+      serverProc.Exited += (s, e) => {
+        if (shuttingDown) return;
+        try {
+          if (trayIcon != null) trayIcon.Visible = false;
+        } catch { }
+        try { hostForm.BeginInvoke(new Action(() => Application.Exit())); } catch { }
+      };
+
+      OpenBrowser(activeUrl);
+      trayIcon.ShowBalloonTip(
+        3500,
+        "PrintLayout Studio is running",
+        "Running quietly in the background (" + activeUrl + "). Right-click this tray icon to stop it.",
+        ToolTipIcon.Info
+      );
+
+      Application.Run(hostForm);
+      return 0;
     }
   }
 }
@@ -294,12 +397,15 @@ start "" /b cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:%PORT%"
 const PORTABLE_README = `PrintLayout Studio — Portable Windows Edition
 ==============================================
 
-1. Double-click "PrintLayout-Studio.exe" (or "Start PrintLayout Studio.bat").
-2. Your web browser will open automatically at http://127.0.0.1:8787.
-3. Keep the PrintLayout Studio window open while working; close it when done.
+1. Double-click "PrintLayout-Studio.exe".
+2. It runs silently in the background (no Command Prompt window) with a tray
+   icon near the Windows clock and opens your browser automatically.
+3. Click the tray icon anytime to open the app again, or right-click it to
+   open your templates folder or choose "Stop & Exit PrintLayout Studio".
 4. Saved layout templates are stored in the "data\\templates.json" folder here,
    so moving this folder keeps all your templates intact.
-5. No Node.js, internet connection, or installation is required on any Windows 10/11 PC.
+5. Need a console window for logs? Use "Start PrintLayout Studio.bat".
+6. No Node.js, internet connection, or installation is required on any Windows 10/11 PC.
 `;
 
 // --- Execute Packaging ---
@@ -365,7 +471,14 @@ if (existsSync(logoPath)) {
 console.log('[portable] Compiling PrintLayout-Studio.exe launcher...');
 const csPath = join(stageDir, 'Launcher.cs');
 writeFileSync(csPath, LAUNCHER_CS, 'utf8');
-const cscArgs = ['/nologo', '/target:exe', '/optimize+', `/out:${join(outDir, 'PrintLayout-Studio.exe')}`];
+const cscArgs = [
+  '/nologo',
+  '/target:winexe',
+  '/optimize+',
+  '/r:System.Windows.Forms.dll',
+  '/r:System.Drawing.dll',
+  `/out:${join(outDir, 'PrintLayout-Studio.exe')}`,
+];
 if (existsSync(icoPath)) cscArgs.push(`/win32icon:${icoPath}`);
 cscArgs.push(csPath);
 execFileSync(cscPath, cscArgs, { stdio: 'inherit' });
