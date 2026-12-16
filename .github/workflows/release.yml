@@ -112,24 +112,25 @@ jobs:
             $exists = $false
           }
 
-          $notes = @"
-## Downloads for PrintLayout Studio $env:TAG_NAME
-
-### 1. Windows Setup Installer (Recommended)
-- Download **``PrintLayout-Studio-Setup.exe``** below and run the installer.
-- Adds Desktop & Start Menu shortcuts and bundles Node.js offline (no extra dependencies needed).
-
-### 2. Windows Portable Folder (No Installation)
-- Download **``PrintLayout-Studio-Portable.zip``**, extract the folder anywhere (PC or USB), and run **``PrintLayout-Studio.exe``**.
-- Keeps your templates portable in ``data\templates.json``.
-
-### 3. Source Code
-- Download the **Source code (zip)** or **Source code (tar.gz)** archives attached below, or clone ``main`` and run ``npm install && npm run dev``.
-"@
+          $notesLines = @(
+            "## Downloads for PrintLayout Studio $env:TAG_NAME",
+            "",
+            "### 1. Windows Setup Installer (Recommended)",
+            "- Download **PrintLayout-Studio-Setup.exe** below and run the installer.",
+            "- Adds Desktop & Start Menu shortcuts and bundles Node.js offline (no extra dependencies needed).",
+            "",
+            "### 2. Windows Portable Folder (No Installation)",
+            "- Download **PrintLayout-Studio-Portable.zip**, extract the folder anywhere (PC or USB), and run **PrintLayout-Studio.exe**.",
+            "- Keeps your templates portable in data\templates.json.",
+            "",
+            "### 3. Source Code",
+            "- Download the **Source code (zip)** or **Source code (tar.gz)** archives attached below, or clone main and run npm install then npm run dev."
+          )
+          $notes = $notesLines -join "`n"
 
           if ($exists) {
             gh release upload $env:TAG_NAME $setupExe $portableZip --clobber
-            gh release edit $env:TAG_NAME --title "PrintLayout Studio $env:TAG_NAME — Windows Setup, Portable Folder & Source" --notes $notes
+            gh release edit $env:TAG_NAME --title "PrintLayout Studio $env:TAG_NAME - Windows Setup, Portable Folder & Source" --notes $notes
           } else {
-            gh release create $env:TAG_NAME $setupExe $portableZip --title "PrintLayout Studio $env:TAG_NAME — Windows Setup, Portable Folder & Source" --notes $notes --generate-notes
+            gh release create $env:TAG_NAME $setupExe $portableZip --title "PrintLayout Studio $env:TAG_NAME - Windows Setup, Portable Folder & Source" --notes $notes
           }
