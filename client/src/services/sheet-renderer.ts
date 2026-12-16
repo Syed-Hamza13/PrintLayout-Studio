@@ -14,6 +14,7 @@ export interface SheetDrawOptions {
   config: LayoutConfig;
   pxPerPt: number;
   thumbs: ThumbnailMap;
+  getHiResCanvas?: (pageNumber: number | null) => HTMLCanvasElement | null;
   guides: GuideOptions;
 }
 
@@ -23,9 +24,18 @@ const BLANK = '#e6ebf5';
 const ROTATED = '#d97706';
 
 /** Paints one physical sheet exactly the way the exporter lays it out. */
-export function drawSheet({ canvas, plan, side, config, pxPerPt, thumbs, guides }: SheetDrawOptions): void {
+export function drawSheet({
+  canvas,
+  plan,
+  side,
+  config,
+  pxPerPt,
+  thumbs,
+  getHiResCanvas,
+  guides,
+}: SheetDrawOptions): void {
   const k = pxPerPt;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   const width = Math.max(1, Math.round(plan.sheetSize.width * k));
   const height = Math.max(1, Math.round(plan.sheetSize.height * k));
 
@@ -37,6 +47,8 @@ export function drawSheet({ canvas, plan, side, config, pxPerPt, thumbs, guides 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
@@ -44,7 +56,7 @@ export function drawSheet({ canvas, plan, side, config, pxPerPt, thumbs, guides 
   if (guides.showMargins) drawGuides(ctx, plan, k);
   if (guides.showCells) drawCells(ctx, plan, side, k);
 
-  for (const placed of side.pages) drawPlaced(ctx, placed, k, thumbs);
+  for (const placed of side.pages) drawPlaced(ctx, placed, k, thumbs, getHiResCanvas);
 
   drawMarks(ctx, plan, side, config, k);
   if (guides.showPageLabels) {
@@ -76,7 +88,13 @@ function drawCells(ctx: CanvasRenderingContext2D, plan: ImpositionPlan, side: Si
   ctx.restore();
 }
 
-function drawPlaced(ctx: CanvasRenderingContext2D, placed: PlacedPage, k: number, thumbs: ThumbnailMap): void {
+function drawPlaced(
+  ctx: CanvasRenderingContext2D,
+  placed: PlacedPage,
+  k: number,
+  thumbs: ThumbnailMap,
+  getHiResCanvas?: (pageNumber: number | null) => HTMLCanvasElement | null,
+): void {
   const bx = placed.box.x * k;
   const by = placed.box.y * k;
   const bw = placed.box.width * k;
@@ -87,7 +105,7 @@ function drawPlaced(ctx: CanvasRenderingContext2D, placed: PlacedPage, k: number
     return;
   }
 
-  const thumb = thumbs.get(placed.sourcePage);
+  const thumb = getHiResCanvas?.(placed.sourcePage) ?? thumbs.get(placed.sourcePage);
   if (!thumb) {
     drawPlaceholder(ctx, bx, by, bw, bh, placed.label);
     return;

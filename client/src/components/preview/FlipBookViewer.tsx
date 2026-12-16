@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -7,6 +8,7 @@ import {
   Layers,
   Pause,
   Play,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import type { BookLeaf } from '@printlayout/shared';
 import type { HiResPageController } from '../../hooks/use-hires-pages';
 import { Badge, Button, IconButton } from '../common/ui';
 import { BookPageGraphic } from './BookPageGraphic';
+import type { FoldMotionMode } from './SheetFoldStage';
 
 interface Props {
   leaves: BookLeaf[];
@@ -23,13 +26,17 @@ interface Props {
   onActiveLeafChange?: (leafIndex: number) => void;
   onReplayFold?: (sheetIndex: number) => void;
   active?: boolean;
+  motionMode: FoldMotionMode;
+  onMotionModeChange: (mode: FoldMotionMode) => void;
+  onAnimatingChange?: (animating: boolean) => void;
 }
 
-const FLIP_MS = 620;
+const FLIP_MS = 520;
+const LITE_MS = 220;
 
 /**
- * Interactive 3D realistic page-flip book viewer. Pages turn around the center spine with
- * front/back paper faces, spine shading, keyboard arrows, click-to-flip, and zoom.
+ * Interactive book spread reader. Offers full 3D page-turning physics plus a lightweight
+ * 2D Lite mode so low-end computers stay completely smooth and crisp.
  */
 export function FlipBookViewer({
   leaves,
@@ -39,9 +46,13 @@ export function FlipBookViewer({
   onActiveLeafChange,
   onReplayFold,
   active = true,
+  motionMode,
+  onMotionModeChange,
+  onAnimatingChange,
 }: Props) {
   const totalLeaves = leaves.length;
   const rtl = binding === 'right';
+  const isLite = motionMode === 'lite';
   const [currentLeaf, setCurrentLeaf] = useState(() => Math.min(Math.max(0, initialLeaf), totalLeaves));
   const [turningLeaf, setTurningLeaf] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -65,13 +76,16 @@ export function FlipBookViewer({
       const moving = clamped > currentLeaf ? currentLeaf : clamped;
       setTurningLeaf(moving);
       setCurrentLeaf(clamped);
+      onAnimatingChange?.(true);
 
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      const waitMs = (isLite ? LITE_MS : FLIP_MS) + 40;
       timerRef.current = window.setTimeout(() => {
         setTurningLeaf(null);
-      }, FLIP_MS + 40);
+        onAnimatingChange?.(false);
+      }, waitMs);
     },
-    [currentLeaf, totalLeaves],
+    [currentLeaf, isLite, onAnimatingChange, totalLeaves],
   );
 
   const flipNext = useCallback(() => goToLeaf(currentLeaf + 1), [currentLeaf, goToLeaf]);
@@ -80,8 +94,9 @@ export function FlipBookViewer({
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      onAnimatingChange?.(false);
     };
-  }, []);
+  }, [onAnimatingChange]);
 
   // Auto-flip playback
   useEffect(() => {
@@ -92,9 +107,9 @@ export function FlipBookViewer({
     }
     const id = window.setTimeout(() => {
       goToLeaf(currentLeaf + 1);
-    }, 1700);
+    }, isLite ? 1300 : 1650);
     return () => window.clearTimeout(id);
-  }, [autoFlip, currentLeaf, totalLeaves, goToLeaf]);
+  }, [autoFlip, currentLeaf, isLite, totalLeaves, goToLeaf]);
 
   // Keyboard navigation when active
   useEffect(() => {
@@ -140,7 +155,6 @@ export function FlipBookViewer({
     return `Spread · Book pages ${leftEntry.bookPage}–${rightEntry.bookPage} of ${totalBookPages} (PDF ${leftLabel} | ${rightLabel}) · Sheet ${leaves[currentLeaf].recto.sheetNumber}`;
   }, [currentLeaf, leaves, rtl, totalBookPages, totalLeaves]);
 
-  // Group sheet start leaves for quick sheet jumps.
   const sheetMarkers = useMemo(() => {
     const seen = new Map<number, number>();
     leaves.forEach((leaf, idx) => {
@@ -149,16 +163,14 @@ export function FlipBookViewer({
     return Array.from(seen.entries());
   }, [leaves]);
 
-  // Render a tight window around currentLeaf for 60fps performance even on 200-page PDFs.
   const visibleLeaves = useMemo(() => {
-    const min = Math.max(0, currentLeaf - 4);
-    const max = Math.min(totalLeaves - 1, currentLeaf + 4);
+    const min = Math.max(0, currentLeaf - 3);
+    const max = Math.min(totalLeaves - 1, currentLeaf + 3);
     const slice: BookLeaf[] = [];
     for (let i = min; i <= max; i += 1) slice.push(leaves[i]);
     return slice;
   }, [currentLeaf, leaves, totalLeaves]);
 
-  // Center the closed cover nicely, and expand smoothly to two-page spread when open.
   const closedShiftPct =
     currentLeaf === 0 ? (rtl ? 25 : -25) : currentLeaf === totalLeaves ? (rtl ? -25 : 25) : 0;
 
@@ -176,16 +188,44 @@ export function FlipBookViewer({
     );
   }
 
+  // Spread pages for Lite 2D rendering.
+  const leftSide =
+    currentLeaf === 0
+      ? rtl
+        ? leaves[0].recto
+        : null
+      : currentLeaf === totalLeaves
+        ? rtl
+          ? null
+          : leaves[totalLeaves - 1].verso
+        : rtl
+          ? leaves[currentLeaf].recto
+          : leaves[currentLeaf - 1].verso;
+
+  const rightSide =
+    currentLeaf === 0
+      ? rtl
+        ? null
+        : leaves[0].recto
+      : currentLeaf === totalLeaves
+        ? rtl
+          ? leaves[totalLeaves - 1].verso
+          : null
+        : rtl
+          ? leaves[currentLeaf - 1].verso
+          : leaves[currentLeaf].recto;
+
   return (
     <div className="flex h-full flex-col items-center justify-between gap-2.5 overflow-hidden px-3 py-2.5">
       {/* Top status bar */}
       <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="info">{rtl ? 'Right-to-Left Book' : 'Left-to-Right Book'}</Badge>
+          {isLite && <Badge tone="good">Lite 2D</Badge>}
           <span className="text-xs font-medium text-ink-700">{spreadSummary}</span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {onReplayFold && (
             <Button
               size="sm"
@@ -199,6 +239,37 @@ export function FlipBookViewer({
               Replay Sheet {currentSheetNumber} Fold
             </Button>
           )}
+
+          <div
+            className="flex items-center gap-0.5 rounded-lg border border-ink-200 bg-ink-50 p-0.5"
+            title="Switch between 3D page flip and Lite 2D view for low-end PCs"
+          >
+            <button
+              type="button"
+              onClick={() => onMotionModeChange('3d')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                motionMode === '3d'
+                  ? 'bg-brand-600 text-white shadow-xs'
+                  : 'text-ink-600 hover:bg-white hover:text-ink-900'
+              }`}
+            >
+              <Box size={12} />
+              3D
+            </button>
+            <button
+              type="button"
+              onClick={() => onMotionModeChange('lite')}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                motionMode === 'lite'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-ink-600 hover:bg-white hover:text-ink-900'
+              }`}
+            >
+              <Zap size={12} />
+              Lite
+            </button>
+          </div>
+
           <IconButton
             label="Toggle page number badges"
             onClick={() => setShowPageNumbers((v) => !v)}
@@ -212,22 +283,21 @@ export function FlipBookViewer({
               <ZoomOut size={14} />
             </IconButton>
             <span className="w-11 text-center text-xs font-semibold text-ink-700">{Math.round(zoom * 100)}%</span>
-            <IconButton label="Zoom in" onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))}>
+            <IconButton label="Zoom in" onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.15).toFixed(2)))}>
               <ZoomIn size={14} />
             </IconButton>
           </div>
         </div>
       </div>
 
-      {/* Desk stage with 3D book */}
-      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-auto rounded-2xl bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 p-4 shadow-inner">
-        {/* Left/Right hover click navigation arrows */}
+      {/* Desk stage */}
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-auto rounded-2xl bg-slate-900 p-4">
         <button
           type="button"
           onClick={rtl ? flipNext : flipPrev}
           disabled={rtl ? currentLeaf >= totalLeaves : currentLeaf <= 0}
           aria-label="Turn page left"
-          className="absolute left-3 top-1/2 z-30 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/30 disabled:pointer-events-none disabled:opacity-20"
+          className="absolute left-3 top-1/2 z-30 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-slate-800/85 text-white shadow-lg ring-1 ring-white/20 transition hover:bg-slate-700 disabled:pointer-events-none disabled:opacity-20"
         >
           <ChevronLeft size={24} />
         </button>
@@ -237,151 +307,194 @@ export function FlipBookViewer({
           onClick={rtl ? flipPrev : flipNext}
           disabled={rtl ? currentLeaf <= 0 : currentLeaf >= totalLeaves}
           aria-label="Turn page right"
-          className="absolute right-3 top-1/2 z-30 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/30 disabled:pointer-events-none disabled:opacity-20"
+          className="absolute right-3 top-1/2 z-30 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-slate-800/85 text-white shadow-lg ring-1 ring-white/20 transition hover:bg-slate-700 disabled:pointer-events-none disabled:opacity-20"
         >
           <ChevronRight size={24} />
         </button>
 
-        {/* 3D Book container scaled to fill nearly the whole preview stage */}
-        <div
-          className="relative transition-transform duration-500 ease-out"
-          style={{
-            width: `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`,
-            aspectRatio: String(pageAspect * 2),
-            perspective: '2800px',
-            transformStyle: 'preserve-3d',
-            transform: `translateX(${closedShiftPct}%)`,
-          }}
-        >
-          {/* Underlying paper stack edges on left & right when open */}
-          {currentLeaf > 0 && (
-            <div
-              className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 shadow-2xl ${
-                rtl ? 'right-0' : 'left-0'
-              }`}
-              style={{
-                boxShadow: rtl
-                  ? '6px 8px 24px rgba(0,0,0,0.45), inset -4px 0 6px rgba(0,0,0,0.08)'
-                  : '-6px 8px 24px rgba(0,0,0,0.45), inset 4px 0 6px rgba(0,0,0,0.08)',
-              }}
-            />
-          )}
-          {currentLeaf < totalLeaves && (
-            <div
-              className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 shadow-2xl ${
-                rtl ? 'left-0' : 'right-0'
-              }`}
-              style={{
-                boxShadow: rtl
-                  ? '-6px 8px 24px rgba(0,0,0,0.45), inset 4px 0 6px rgba(0,0,0,0.08)'
-                  : '6px 8px 24px rgba(0,0,0,0.45), inset -4px 0 6px rgba(0,0,0,0.08)',
-              }}
-            />
-          )}
-
-          {/* Individual turning leaves */}
-          {visibleLeaves.map((leaf) => {
-            const turned = leaf.index < currentLeaf;
-            const isTurning = turningLeaf === leaf.index;
-            const zIndex = isTurning ? totalLeaves + 10 : turned ? leaf.index + 1 : totalLeaves - leaf.index;
-            const rotateY = turned ? (rtl ? 180 : -180) : 0;
-
-            return (
+        {isLite ? (
+          /* Ultra-lightweight sharp 2D spread viewer for low-end PCs */
+          <div
+            className="relative flex items-stretch justify-center transition-opacity duration-200"
+            style={{
+              width:
+                leftSide && rightSide
+                  ? `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`
+                  : `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect}), ${Math.round(44 * zoom)}vw)`,
+              aspectRatio: leftSide && rightSide ? String(pageAspect * 2) : String(pageAspect),
+            }}
+          >
+            {leftSide && (
               <div
-                key={leaf.index}
-                className={`absolute top-0 bottom-0 w-1/2 select-none ${rtl ? 'left-0' : 'right-0'}`}
-                style={{
-                  transformStyle: 'preserve-3d',
-                  transformOrigin: rtl ? 'right center' : 'left center',
-                  transform: `rotateY(${rotateY}deg)`,
-                  transition: `transform ${FLIP_MS}ms cubic-bezier(0.645, 0.045, 0.355, 1)`,
-                  zIndex,
-                }}
+                role="button"
+                tabIndex={-1}
+                onClick={rtl ? flipNext : flipPrev}
+                className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
+                  rightSide ? 'rounded-l' : 'rounded'
+                }`}
               >
-                {/* Front (Recto) face */}
-                <div
-                  role="button"
-                  tabIndex={-1}
-                  onClick={() => {
-                    if (!turned) flipNext();
-                  }}
-                  className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
-                  style={{
-                    backfaceVisibility: 'hidden',
-                    borderRadius: rtl ? '4px 0 0 4px' : '0 4px 4px 0',
-                    boxShadow: isTurning
-                      ? '0 12px 32px rgba(0,0,0,0.35)'
-                      : '0 4px 14px rgba(0,0,0,0.22)',
-                  }}
-                >
-                  <BookPageGraphic
-                    url={pages.getPageUrl(leaf.recto.sourcePage)}
-                    sourcePage={leaf.recto.sourcePage}
-                    blank={leaf.recto.blank}
-                    rotation={leaf.recto.rotation}
-                    crop={leaf.recto.crop}
-                    label={`Book ${leaf.recto.bookPage}${leaf.recto.sourcePage ? ` · P${leaf.recto.sourcePage}` : ''}`}
-                    showBadge={showPageNumbers}
-                  />
-                  {/* Subtle inner-spine shading for realistic paper curve */}
-                  <div
-                    className={`pointer-events-none absolute inset-y-0 w-7 ${rtl ? 'right-0' : 'left-0'}`}
-                    style={{
-                      background: rtl
-                        ? 'linear-gradient(to left, rgba(15,23,42,0.16), rgba(15,23,42,0.04) 45%, transparent)'
-                        : 'linear-gradient(to right, rgba(15,23,42,0.16), rgba(15,23,42,0.04) 45%, transparent)',
-                    }}
-                  />
-                </div>
-
-                {/* Back (Verso) face */}
-                <div
-                  role="button"
-                  tabIndex={-1}
-                  onClick={() => {
-                    if (turned) flipPrev();
-                  }}
-                  className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
-                  style={{
-                    backfaceVisibility: 'hidden',
-                    transform: 'rotateY(180deg)',
-                    borderRadius: rtl ? '0 4px 4px 0' : '4px 0 0 4px',
-                    boxShadow: isTurning
-                      ? '0 12px 32px rgba(0,0,0,0.35)'
-                      : '0 4px 14px rgba(0,0,0,0.22)',
-                  }}
-                >
-                  <BookPageGraphic
-                    url={pages.getPageUrl(leaf.verso.sourcePage)}
-                    sourcePage={leaf.verso.sourcePage}
-                    blank={leaf.verso.blank}
-                    rotation={leaf.verso.rotation}
-                    crop={leaf.verso.crop}
-                    label={`Book ${leaf.verso.bookPage}${leaf.verso.sourcePage ? ` · P${leaf.verso.sourcePage}` : ''}`}
-                    showBadge={showPageNumbers}
-                  />
-                  {/* Subtle inner-spine shading */}
-                  <div
-                    className={`pointer-events-none absolute inset-y-0 w-7 ${rtl ? 'left-0' : 'right-0'}`}
-                    style={{
-                      background: rtl
-                        ? 'linear-gradient(to right, rgba(15,23,42,0.16), rgba(15,23,42,0.04) 45%, transparent)'
-                        : 'linear-gradient(to left, rgba(15,23,42,0.16), rgba(15,23,42,0.04) 45%, transparent)',
-                    }}
-                  />
-                </div>
+                <BookPageGraphic
+                  url={pages.getPageUrl(leftSide.sourcePage)}
+                  sourcePage={leftSide.sourcePage}
+                  blank={leftSide.blank}
+                  rotation={leftSide.rotation}
+                  crop={leftSide.crop}
+                  label={`Book ${leftSide.bookPage}${leftSide.sourcePage ? ` · P${leftSide.sourcePage}` : ''}`}
+                  showBadge={showPageNumbers}
+                />
               </div>
-            );
-          })}
+            )}
+            {leftSide && rightSide && <div className="w-[2px] shrink-0 bg-slate-900/35" />}
+            {rightSide && (
+              <div
+                role="button"
+                tabIndex={-1}
+                onClick={rtl ? flipPrev : flipNext}
+                className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
+                  leftSide ? 'rounded-r' : 'rounded'
+                }`}
+              >
+                <BookPageGraphic
+                  url={pages.getPageUrl(rightSide.sourcePage)}
+                  sourcePage={rightSide.sourcePage}
+                  blank={rightSide.blank}
+                  rotation={rightSide.rotation}
+                  crop={rightSide.crop}
+                  label={`Book ${rightSide.bookPage}${rightSide.sourcePage ? ` · P${rightSide.sourcePage}` : ''}`}
+                  showBadge={showPageNumbers}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          /* 3D Page-Flip Book Stage */
+          <div
+            className="relative transition-transform duration-500 ease-out"
+            style={{
+              width: `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`,
+              aspectRatio: String(pageAspect * 2),
+              perspective: '2800px',
+              transformStyle: 'preserve-3d',
+              transform: `translateX(${closedShiftPct}%)`,
+            }}
+          >
+            {currentLeaf > 0 && (
+              <div
+                className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
+                  rtl ? 'right-0' : 'left-0'
+                }`}
+              />
+            )}
+            {currentLeaf < totalLeaves && (
+              <div
+                className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
+                  rtl ? 'left-0' : 'right-0'
+                }`}
+              />
+            )}
 
-          {/* Center spine line when open */}
-          {currentLeaf > 0 && currentLeaf < totalLeaves && (
-            <div
-              className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-slate-900/25"
-              style={{ zIndex: totalLeaves + 20 }}
-            />
-          )}
-        </div>
+            {visibleLeaves.map((leaf) => {
+              const turned = leaf.index < currentLeaf;
+              const isTurning = turningLeaf === leaf.index;
+              const isNearby = Math.abs(leaf.index - currentLeaf) <= 1;
+              const zIndex = isTurning ? totalLeaves + 10 : turned ? leaf.index + 1 : totalLeaves - leaf.index;
+              const rotateY = turned ? (rtl ? 180 : -180) : 0;
+
+              return (
+                <div
+                  key={leaf.index}
+                  className={`absolute top-0 bottom-0 w-1/2 select-none ${rtl ? 'left-0' : 'right-0'}`}
+                  style={{
+                    willChange: isTurning || isNearby ? 'transform' : 'auto',
+                    transformStyle: 'preserve-3d',
+                    transformOrigin: rtl ? 'right center' : 'left center',
+                    transform: `rotateY(${rotateY}deg)`,
+                    transition: `transform ${FLIP_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+                    zIndex,
+                  }}
+                >
+                  {/* Front (Recto) face */}
+                  <div
+                    role="button"
+                    tabIndex={-1}
+                    onClick={() => {
+                      if (!turned) flipNext();
+                    }}
+                    className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      borderRadius: rtl ? '4px 0 0 4px' : '0 4px 4px 0',
+                      boxShadow: isTurning
+                        ? '0 10px 26px rgba(0,0,0,0.32)'
+                        : '0 3px 10px rgba(0,0,0,0.2)',
+                    }}
+                  >
+                    <BookPageGraphic
+                      url={pages.getPageUrl(leaf.recto.sourcePage)}
+                      sourcePage={leaf.recto.sourcePage}
+                      blank={leaf.recto.blank}
+                      rotation={leaf.recto.rotation}
+                      crop={leaf.recto.crop}
+                      label={`Book ${leaf.recto.bookPage}${leaf.recto.sourcePage ? ` · P${leaf.recto.sourcePage}` : ''}`}
+                      showBadge={showPageNumbers}
+                    />
+                    <div
+                      className={`pointer-events-none absolute inset-y-0 w-6 ${rtl ? 'right-0' : 'left-0'}`}
+                      style={{
+                        background: rtl
+                          ? 'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)'
+                          : 'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                      }}
+                    />
+                  </div>
+
+                  {/* Back (Verso) face */}
+                  <div
+                    role="button"
+                    tabIndex={-1}
+                    onClick={() => {
+                      if (turned) flipPrev();
+                    }}
+                    className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      transform: 'rotateY(180deg)',
+                      borderRadius: rtl ? '0 4px 4px 0' : '4px 0 0 4px',
+                      boxShadow: isTurning
+                        ? '0 10px 26px rgba(0,0,0,0.32)'
+                        : '0 3px 10px rgba(0,0,0,0.2)',
+                    }}
+                  >
+                    <BookPageGraphic
+                      url={pages.getPageUrl(leaf.verso.sourcePage)}
+                      sourcePage={leaf.verso.sourcePage}
+                      blank={leaf.verso.blank}
+                      rotation={leaf.verso.rotation}
+                      crop={leaf.verso.crop}
+                      label={`Book ${leaf.verso.bookPage}${leaf.verso.sourcePage ? ` · P${leaf.verso.sourcePage}` : ''}`}
+                      showBadge={showPageNumbers}
+                    />
+                    <div
+                      className={`pointer-events-none absolute inset-y-0 w-6 ${rtl ? 'left-0' : 'right-0'}`}
+                      style={{
+                        background: rtl
+                          ? 'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)'
+                          : 'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {currentLeaf > 0 && currentLeaf < totalLeaves && (
+              <div
+                className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-slate-900/25"
+                style={{ zIndex: totalLeaves + 20 }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom flip controls + quick sheet jump */}
@@ -408,7 +521,6 @@ export function FlipBookViewer({
           </Button>
         </div>
 
-        {/* Scrubber & sheet jump pills */}
         <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
           {sheetMarkers.length > 1 && (
             <div className="flex flex-wrap items-center gap-1">

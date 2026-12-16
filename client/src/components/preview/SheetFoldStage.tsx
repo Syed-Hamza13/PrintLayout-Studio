@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Box,
   ChevronLeft,
   ChevronRight,
   FlipHorizontal2,
@@ -9,6 +10,7 @@ import {
   Play,
   RotateCcw,
   Scissors,
+  Zap,
 } from 'lucide-react';
 import {
   isOctavoFoldBooklet,
@@ -24,15 +26,18 @@ import { Badge, Button, IconButton } from '../common/ui';
 import { BookPageGraphic } from './BookPageGraphic';
 
 export type FoldSpeed = 'slow' | 'normal' | 'fast';
+export type FoldMotionMode = '3d' | 'lite';
 
 const FOLD_TIMINGS: Record<
   FoldSpeed,
-  { label: string; cssMs: number; startMs: number; stepMs: number; settleMs: number }
+  { label: string; cssMs: number; liteMs: number; startMs: number; stepMs: number; settleMs: number }
 > = {
-  slow: { label: 'Slow', cssMs: 1400, startMs: 900, stepMs: 1750, settleMs: 1200 },
-  normal: { label: 'Normal', cssMs: 700, startMs: 650, stepMs: 1050, settleMs: 850 },
-  fast: { label: 'Fast', cssMs: 360, startMs: 380, stepMs: 520, settleMs: 450 },
+  slow: { label: 'Slow', cssMs: 1200, liteMs: 560, startMs: 850, stepMs: 1550, settleMs: 1050 },
+  normal: { label: 'Normal', cssMs: 620, liteMs: 320, startMs: 580, stepMs: 920, settleMs: 750 },
+  fast: { label: 'Fast', cssMs: 320, liteMs: 180, startMs: 340, stepMs: 460, settleMs: 400 },
 };
+
+const FOLD_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 interface Props {
   plan: ImpositionPlan;
@@ -46,6 +51,9 @@ interface Props {
   active?: boolean;
   speed: FoldSpeed;
   onSpeedChange: (speed: FoldSpeed) => void;
+  motionMode: FoldMotionMode;
+  onMotionModeChange: (mode: FoldMotionMode) => void;
+  onAnimatingChange?: (animating: boolean) => void;
 }
 
 interface CellPair {
@@ -60,8 +68,8 @@ function uncompensate(page: PlacedPage | null, backSideRot: 0 | 180): PageRotati
 }
 
 /**
- * Interactive 3D folding animation stage. All fold steps, speed, playback, and sheet
- * inspection controls sit cleanly at the top above the full-height 3D folding stage.
+ * Interactive sheet folding stage with optimized GPU 3D folding and a dedicated
+ * Lite (2D) mode so even low-end PCs stay smooth at 60fps.
  */
 export function SheetFoldStage({
   plan,
@@ -75,12 +83,16 @@ export function SheetFoldStage({
   active = true,
   speed,
   onSpeedChange,
+  motionMode,
+  onMotionModeChange,
+  onAnimatingChange,
 }: Props) {
   const quarto = isQuartoFoldBooklet(config.booklet);
   const octavo = isOctavoFoldBooklet(config.booklet);
   const pagesPerSide = normalizePagesPerSide(config.booklet.pagesPerSide);
   const cutNest = pagesPerSide > 2 && !quarto && !octavo;
   const rtl = config.booklet.binding === 'right';
+  const isLite = motionMode === 'lite';
 
   const maxStep = octavo ? 3 : quarto || cutNest ? 2 : 1;
   const [step, setStep] = useState(0);
@@ -88,11 +100,26 @@ export function SheetFoldStage({
   const [autoAdvance, setAutoAdvance] = useState(autoAdvanceToBook);
   const [showBack, setShowBack] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
-  // When replaying from a folded step, wait for the sheet to unfold completely flat + pause before folding again.
   const waitForUnfoldRef = useRef(false);
 
   const timing = FOLD_TIMINGS[speed];
-  const transitionStyle = { transitionDuration: `${timing.cssMs}ms` };
+  const durationMs = isLite ? timing.liteMs : timing.cssMs;
+  const transitionStyle = {
+    transitionProperty: isLite ? 'transform, opacity' : 'transform',
+    transitionDuration: `${durationMs}ms`,
+    transitionTimingFunction: FOLD_EASE,
+  };
+
+  // Notify parent when fold CSS transitions are actively running so hi-res PDF work pauses cleanly.
+  useEffect(() => {
+    if (!onAnimatingChange) return;
+    onAnimatingChange(true);
+    const id = window.setTimeout(() => onAnimatingChange(false), durationMs + 50);
+    return () => {
+      window.clearTimeout(id);
+      onAnimatingChange(false);
+    };
+  }, [durationMs, onAnimatingChange, showBack, step]);
 
   const safeSheetIndex = Math.min(sheetIndex, Math.max(0, plan.sheets.length - 1));
   const sheet = plan.sheets[safeSheetIndex];
@@ -113,7 +140,7 @@ export function SheetFoldStage({
     if (!playing) return;
 
     if (step === 0) {
-      const delay = waitForUnfoldRef.current ? timing.cssMs + timing.startMs : timing.startMs;
+      const delay = waitForUnfoldRef.current ? durationMs + timing.startMs : timing.startMs;
       const startDelay = window.setTimeout(() => {
         waitForUnfoldRef.current = false;
         setStep(1);
@@ -124,7 +151,7 @@ export function SheetFoldStage({
     if (step < maxStep) {
       const foldDelay = window.setTimeout(() => {
         setStep((prev) => Math.min(maxStep, prev + 1));
-      }, timing.stepMs);
+      }, isLite ? Math.round(timing.stepMs * 0.72) : timing.stepMs);
       return () => window.clearTimeout(foldDelay);
     }
 
@@ -137,9 +164,8 @@ export function SheetFoldStage({
       return () => window.clearTimeout(finishDelay);
     }
 
-    // Stay on the final folded state so the user can inspect or Replay as many times as needed.
     setPlaying(false);
-  }, [playing, step, maxStep, timing, autoAdvance, onCompleteToBook, safeSheetIndex]);
+  }, [playing, step, maxStep, timing, durationMs, isLite, autoAdvance, onCompleteToBook, safeSheetIndex]);
 
   useEffect(() => {
     if (!active) return;
@@ -233,6 +259,20 @@ export function SheetFoldStage({
     return { front: f, back: b, backRot: uncompensate(b, backRot) };
   };
 
+  const renderGraphic = (placed: PlacedPage | null, rot: PageRotation, keySuffix: string) => (
+    <div key={keySuffix} className="absolute inset-0 overflow-hidden border border-slate-300/80 bg-white">
+      <BookPageGraphic
+        url={pages.getPageUrl(placed?.sourcePage ?? null)}
+        sourcePage={placed?.sourcePage ?? null}
+        blank={!placed || placed.blank || placed.sourcePage === null}
+        rotation={rot}
+        crop={placed?.crop}
+        label={placed?.label}
+        showBadge={showLabels}
+      />
+    </div>
+  );
+
   const renderFace = (
     placed: PlacedPage | null,
     rot: PageRotation,
@@ -242,7 +282,7 @@ export function SheetFoldStage({
   ) => (
     <div
       key={keySuffix}
-      className="absolute inset-0 overflow-hidden border border-slate-300/80 bg-white shadow-inner"
+      className="absolute inset-0 overflow-hidden border border-slate-300/80 bg-white"
       style={{
         backfaceVisibility: 'hidden',
         transform: isBackFace ? backTransform : undefined,
@@ -261,6 +301,14 @@ export function SheetFoldStage({
   );
 
   const renderCell = (pair: CellPair, backAxis: 'X' | 'Y', id: string) => {
+    // Lite mode uses pure 2D flat layers (zero 3D preserve-3d / backface-visibility cost).
+    if (isLite) {
+      if (showBack && step === 0) {
+        return renderGraphic(pair.back, pair.backRot, `${id}-lite-b`);
+      }
+      return renderGraphic(pair.front, pair.front?.rotation ?? 0, `${id}-lite-f`);
+    }
+
     const backPageRot: PageRotation =
       backAxis === 'X' ? (((pair.backRot - 180) % 360 + 360) % 360 as PageRotation) : pair.backRot;
     const backTransform = backAxis === 'X' ? 'rotateX(180deg)' : 'rotateY(180deg)';
@@ -273,14 +321,23 @@ export function SheetFoldStage({
     );
   };
 
+  // Lite mode keeps mirror horizontal symmetry when viewing the sheet's printed back side.
+  const cellPairForLiteOr3D = (row: number, col: number) => {
+    if (isLite && showBack && step === 0) {
+      const cols = plan.grid.columns;
+      return pairAt(row, cols - 1 - col);
+    }
+    return pairAt(row, col);
+  };
+
   const currentGuide = stepsInfo[step]?.guide ?? '';
 
   return (
     <div className="flex h-full flex-col gap-2.5 overflow-hidden px-3 py-2.5">
-      {/* Unified Top Control Bar: Playback + Speed + Stepper together on left, Inspection + Book on right */}
+      {/* Unified Top Control Bar */}
       <div className="flex w-full flex-col gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Left Unified Group: Auto Play + Reset + Speed + Guided Stepper side by side */}
+          {/* Left Group: Auto Play + Reset + Speed + 3D/Lite + Guided Stepper */}
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
@@ -334,6 +391,36 @@ export function SheetFoldStage({
               ))}
             </div>
 
+            <div
+              className="flex items-center gap-0.5 rounded-lg border border-ink-200 bg-ink-50 p-0.5"
+              title="Switch between 3D folding and Lite 2D animation for low-end PCs"
+            >
+              <button
+                type="button"
+                onClick={() => onMotionModeChange('3d')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  motionMode === '3d'
+                    ? 'bg-brand-600 text-white shadow-xs'
+                    : 'text-ink-600 hover:bg-white hover:text-ink-900'
+                }`}
+              >
+                <Box size={12} />
+                3D
+              </button>
+              <button
+                type="button"
+                onClick={() => onMotionModeChange('lite')}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  motionMode === 'lite'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-ink-600 hover:bg-white hover:text-ink-900'
+                }`}
+              >
+                <Zap size={12} />
+                Lite
+              </button>
+            </div>
+
             <div className="flex flex-wrap items-center gap-1 rounded-xl border border-ink-200 bg-ink-50/80 p-1">
               <IconButton
                 label="Previous fold step"
@@ -379,7 +466,7 @@ export function SheetFoldStage({
             </div>
           </div>
 
-          {/* Right Group: Sheet Inspection & Open Book */}
+          {/* Right Group */}
           <div className="flex flex-wrap items-center gap-1.5">
             <IconButton
               label="Toggle page number badges"
@@ -415,6 +502,7 @@ export function SheetFoldStage({
           <Badge tone="info">
             Sheet {sheet.number} · Step {step + 1} / {stepsInfo.length}
           </Badge>
+          {isLite && <Badge tone="good">Lite 2D · Low-End Smooth Mode</Badge>}
           {plan.sheets.length > 1 && (
             <div className="flex items-center gap-1 rounded-lg bg-ink-50 px-1.5 py-0.5">
               <span className="text-[11px] font-semibold text-ink-500">Sheet:</span>
@@ -438,62 +526,83 @@ export function SheetFoldStage({
         </div>
       </div>
 
-      {/* Full-Height 3D Folding Stage */}
-      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 p-6 shadow-inner">
+      {/* Full-Height Folding Stage */}
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 p-6">
         <div
-          className="relative transition-transform ease-in-out"
+          className="relative transition-transform"
           style={{
             ...transitionStyle,
+            willChange: 'transform',
             width: stageWidth,
             aspectRatio: String(sheetAspect),
-            perspective: '2200px',
-            transformStyle: 'preserve-3d',
+            perspective: isLite ? undefined : '2200px',
+            transformStyle: isLite ? undefined : 'preserve-3d',
             transform: (() => {
-              const flipY = showBack && step === 0 ? 180 : 0;
+              const flipY = !isLite && showBack && step === 0 ? 180 : 0;
               if (octavo) {
                 const shiftX = step >= 3 ? (rtl ? 37.5 : -37.5) : step === 2 ? (rtl ? 25 : -25) : 0;
                 const shiftY = step >= 1 ? -25 : 0;
-                return `translate(${shiftX}%, ${shiftY}%) rotateY(${flipY}deg)`;
+                return isLite
+                  ? `translate(${shiftX}%, ${shiftY}%)`
+                  : `translate(${shiftX}%, ${shiftY}%) rotateY(${flipY}deg)`;
               }
               if (quarto) {
                 const shiftX = step >= 2 ? (rtl ? 25 : -25) : 0;
                 const shiftY = step >= 1 ? -25 : 0;
-                return `translate(${shiftX}%, ${shiftY}%) rotateY(${flipY}deg)`;
+                return isLite
+                  ? `translate(${shiftX}%, ${shiftY}%)`
+                  : `translate(${shiftX}%, ${shiftY}%) rotateY(${flipY}deg)`;
               }
               if (!cutNest) {
                 const shiftX = step >= 1 ? (rtl ? 25 : -25) : 0;
-                return `translate(${shiftX}%, 0%) rotateY(${flipY}deg)`;
+                return isLite ? `translateX(${shiftX}%)` : `translate(${shiftX}%, 0%) rotateY(${flipY}deg)`;
               }
-              return `rotateY(${flipY}deg)`;
+              return flipY ? `rotateY(${flipY}deg)` : 'none';
             })(),
           }}
         >
           {/* 2-PER-SIDE (2x1) */}
           {pagesPerSide === 2 && (
-            <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
+            <div className="relative flex h-full w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
               <div
-                className="relative h-full w-1/2 transition-transform ease-in-out"
+                className="relative h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
+                  opacity: isLite && step >= 1 && !rtl ? 0 : 1,
                   transform:
-                    step >= 1 && !rtl ? 'translateZ(-2px) rotateY(-180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 1 && !rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-2px) rotateY(-180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
-                {renderCell(pairAt(0, 0), 'Y', 's2-left')}
+                {renderCell(cellPairForLiteOr3D(0, 0), 'Y', 's2-left')}
               </div>
               <div
-                className="relative h-full w-1/2 transition-transform ease-in-out"
+                className="relative h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
+                  opacity: isLite && step >= 1 && rtl ? 0 : 1,
                   transform:
-                    step >= 1 && rtl ? 'translateZ(-2px) rotateY(180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 1 && rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-2px) rotateY(180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
-                {renderCell(pairAt(0, 1), 'Y', 's2-right')}
+                {renderCell(cellPairForLiteOr3D(0, 1), 'Y', 's2-right')}
               </div>
               {step === 0 && (
                 <div className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 border-l-2 border-dashed border-sky-400/80" />
@@ -503,56 +612,90 @@ export function SheetFoldStage({
 
           {/* QUARTO 4-PER-SIDE (2x2) */}
           {quarto && (
-            <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
+            <div className="relative flex h-full w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
               <div
-                className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
+                className="relative flex h-full w-1/2 flex-col transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
+                  opacity: isLite && step >= 2 && !rtl ? 0 : 1,
                   transform:
-                    step >= 2 && !rtl ? 'translateZ(-4px) rotateY(-180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 2 && !rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-4px) rotateY(-180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
                 <div
-                  className="relative h-1/2 w-full transition-transform ease-in-out"
+                  className="relative h-1/2 w-full transition-transform"
                   style={{
                     ...transitionStyle,
-                    transformStyle: 'preserve-3d',
+                    willChange: 'transform',
+                    transformStyle: isLite ? undefined : 'preserve-3d',
                     transformOrigin: 'bottom center',
-                    transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
+                    opacity: isLite && step >= 1 ? 0 : 1,
+                    transform:
+                      step >= 1
+                        ? isLite
+                          ? 'scaleY(0.02)'
+                          : 'translateZ(-1px) rotateX(180deg)'
+                        : isLite
+                          ? 'scaleY(1)'
+                          : 'translateZ(0px) rotateX(0deg)',
                   }}
                 >
-                  {renderCell(pairAt(0, 0), 'X', 'q-tl')}
+                  {renderCell(cellPairForLiteOr3D(0, 0), 'X', 'q-tl')}
                 </div>
-                <div className="relative h-1/2 w-full" style={{ transformStyle: 'preserve-3d' }}>
-                  {renderCell(pairAt(1, 0), 'Y', 'q-bl')}
+                <div className="relative h-1/2 w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
+                  {renderCell(cellPairForLiteOr3D(1, 0), 'Y', 'q-bl')}
                 </div>
               </div>
 
               <div
-                className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
+                className="relative flex h-full w-1/2 flex-col transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
+                  opacity: isLite && step >= 2 && rtl ? 0 : 1,
                   transform:
-                    step >= 2 && rtl ? 'translateZ(-4px) rotateY(180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 2 && rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-4px) rotateY(180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
                 <div
-                  className="relative h-1/2 w-full transition-transform ease-in-out"
+                  className="relative h-1/2 w-full transition-transform"
                   style={{
                     ...transitionStyle,
-                    transformStyle: 'preserve-3d',
+                    willChange: 'transform',
+                    transformStyle: isLite ? undefined : 'preserve-3d',
                     transformOrigin: 'bottom center',
-                    transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
+                    opacity: isLite && step >= 1 ? 0 : 1,
+                    transform:
+                      step >= 1
+                        ? isLite
+                          ? 'scaleY(0.02)'
+                          : 'translateZ(-1px) rotateX(180deg)'
+                        : isLite
+                          ? 'scaleY(1)'
+                          : 'translateZ(0px) rotateX(0deg)',
                   }}
                 >
-                  {renderCell(pairAt(0, 1), 'X', 'q-tr')}
+                  {renderCell(cellPairForLiteOr3D(0, 1), 'X', 'q-tr')}
                 </div>
-                <div className="relative h-1/2 w-full" style={{ transformStyle: 'preserve-3d' }}>
-                  {renderCell(pairAt(1, 1), 'Y', 'q-br')}
+                <div className="relative h-1/2 w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
+                  {renderCell(cellPairForLiteOr3D(1, 1), 'Y', 'q-br')}
                 </div>
               </div>
 
@@ -567,124 +710,201 @@ export function SheetFoldStage({
 
           {/* OCTAVO 8-PER-SIDE (4x2) */}
           {octavo && (
-            <div className="relative flex h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
+            <div className="relative flex h-full w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
               <div
-                className="relative flex h-full w-1/2 transition-transform ease-in-out"
+                className="relative flex h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
+                  opacity: isLite && step >= 2 && !rtl ? 0 : 1,
                   transform:
-                    step >= 2 && !rtl ? 'translateZ(-6px) rotateY(-180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 2 && !rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-6px) rotateY(-180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
                 {[0, 1].map((col) => (
                   <div
                     key={col}
-                    className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
+                    className="relative flex h-full w-1/2 flex-col transition-transform"
                     style={{
                       ...transitionStyle,
-                      transformStyle: 'preserve-3d',
+                      willChange: col === 1 ? 'transform' : undefined,
+                      transformStyle: isLite ? undefined : 'preserve-3d',
                       transformOrigin: col === 1 ? 'left center' : undefined,
-                      transform: step >= 3 && col === 1 ? 'translateZ(-3px) rotateY(180deg)' : undefined,
+                      opacity: isLite && step >= 3 && col === 1 ? 0 : 1,
+                      transform:
+                        step >= 3 && col === 1
+                          ? isLite
+                            ? 'scaleX(0.02)'
+                            : 'translateZ(-3px) rotateY(180deg)'
+                          : undefined,
                     }}
                   >
                     <div
-                      className="relative h-1/2 w-full transition-transform ease-in-out"
+                      className="relative h-1/2 w-full transition-transform"
                       style={{
                         ...transitionStyle,
-                        transformStyle: 'preserve-3d',
+                        willChange: 'transform',
+                        transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'bottom center',
-                        transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
+                        opacity: isLite && step >= 1 ? 0 : 1,
+                        transform:
+                          step >= 1
+                            ? isLite
+                              ? 'scaleY(0.02)'
+                              : 'translateZ(-1px) rotateX(180deg)'
+                            : isLite
+                              ? 'scaleY(1)'
+                              : 'translateZ(0px) rotateX(0deg)',
                       }}
                     >
-                      {renderCell(pairAt(0, col), 'X', `o-t${col}`)}
+                      {renderCell(cellPairForLiteOr3D(0, col), 'X', `o-t${col}`)}
                     </div>
-                    <div className="relative h-1/2 w-full" style={{ transformStyle: 'preserve-3d' }}>
-                      {renderCell(pairAt(1, col), 'Y', `o-b${col}`)}
+                    <div className="relative h-1/2 w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
+                      {renderCell(cellPairForLiteOr3D(1, col), 'Y', `o-b${col}`)}
                     </div>
                   </div>
                 ))}
               </div>
 
               <div
-                className="relative flex h-full w-1/2 transition-transform ease-in-out"
+                className="relative flex h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  transformStyle: 'preserve-3d',
+                  willChange: 'transform',
+                  transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
+                  opacity: isLite && step >= 2 && rtl ? 0 : 1,
                   transform:
-                    step >= 2 && rtl ? 'translateZ(-6px) rotateY(180deg)' : 'translateZ(0px) rotateY(0deg)',
+                    step >= 2 && rtl
+                      ? isLite
+                        ? 'scaleX(0.02)'
+                        : 'translateZ(-6px) rotateY(180deg)'
+                      : isLite
+                        ? 'scaleX(1)'
+                        : 'translateZ(0px) rotateY(0deg)',
                 }}
               >
                 {[2, 3].map((col) => (
                   <div
                     key={col}
-                    className="relative flex h-full w-1/2 flex-col transition-transform ease-in-out"
+                    className="relative flex h-full w-1/2 flex-col transition-transform"
                     style={{
                       ...transitionStyle,
-                      transformStyle: 'preserve-3d',
+                      willChange: col === 2 ? 'transform' : undefined,
+                      transformStyle: isLite ? undefined : 'preserve-3d',
                       transformOrigin: col === 2 ? 'right center' : undefined,
-                      transform: step >= 3 && col === 2 ? 'translateZ(-3px) rotateY(-180deg)' : undefined,
+                      opacity: isLite && step >= 3 && col === 2 ? 0 : 1,
+                      transform:
+                        step >= 3 && col === 2
+                          ? isLite
+                            ? 'scaleX(0.02)'
+                            : 'translateZ(-3px) rotateY(-180deg)'
+                          : undefined,
                     }}
                   >
                     <div
-                      className="relative h-1/2 w-full transition-transform ease-in-out"
+                      className="relative h-1/2 w-full transition-transform"
                       style={{
                         ...transitionStyle,
-                        transformStyle: 'preserve-3d',
+                        willChange: 'transform',
+                        transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'bottom center',
-                        transform: step >= 1 ? 'translateZ(-1px) rotateX(180deg)' : 'translateZ(0px) rotateX(0deg)',
+                        opacity: isLite && step >= 1 ? 0 : 1,
+                        transform:
+                          step >= 1
+                            ? isLite
+                              ? 'scaleY(0.02)'
+                              : 'translateZ(-1px) rotateX(180deg)'
+                            : isLite
+                              ? 'scaleY(1)'
+                              : 'translateZ(0px) rotateX(0deg)',
                       }}
                     >
-                      {renderCell(pairAt(0, col), 'X', `o-t${col}`)}
+                      {renderCell(cellPairForLiteOr3D(0, col), 'X', `o-t${col}`)}
                     </div>
-                    <div className="relative h-1/2 w-full" style={{ transformStyle: 'preserve-3d' }}>
-                      {renderCell(pairAt(1, col), 'Y', `o-b${col}`)}
+                    <div className="relative h-1/2 w-full" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
+                      {renderCell(cellPairForLiteOr3D(1, col), 'Y', `o-b${col}`)}
                     </div>
                   </div>
                 ))}
               </div>
+
+              {step === 0 && (
+                <>
+                  <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-dashed border-amber-400/90" />
+                  <div className="pointer-events-none absolute inset-y-0 left-1/2 border-l-2 border-dashed border-sky-400/90" />
+                  <div className="pointer-events-none absolute inset-y-0 left-1/4 border-l border-dashed border-emerald-400/75" />
+                  <div className="pointer-events-none absolute inset-y-0 left-3/4 border-l border-dashed border-emerald-400/75" />
+                </>
+              )}
             </div>
           )}
 
           {/* CUT & NEST */}
           {cutNest && (
-            <div className="relative flex h-full w-full flex-col" style={{ transformStyle: 'preserve-3d' }}>
+            <div className="relative flex h-full w-full flex-col" style={isLite ? undefined : { transformStyle: 'preserve-3d' }}>
               {Array.from({ length: plan.grid.rows }, (_, row) => {
                 const offsetPct = step === 1 ? (row - (plan.grid.rows - 1) / 2) * 14 : step >= 2 ? -row * 100 : 0;
                 return (
                   <div
                     key={row}
-                    className="relative flex w-full transition-transform ease-in-out"
+                    className="relative flex w-full transition-transform"
                     style={{
                       ...transitionStyle,
+                      willChange: 'transform',
                       height: `${100 / plan.grid.rows}%`,
-                      transformStyle: 'preserve-3d',
-                      transform: `translateY(${offsetPct}%) translateZ(${step >= 2 ? -row * 3 : 0}px)`,
+                      transformStyle: isLite ? undefined : 'preserve-3d',
+                      opacity: isLite && step >= 2 && row > 0 ? 0 : 1,
+                      transform: isLite
+                        ? `translateY(${offsetPct}%)`
+                        : `translateY(${offsetPct}%) translateZ(${step >= 2 ? -row * 3 : 0}px)`,
                     }}
                   >
                     <div
-                      className="relative h-full w-1/2 transition-transform ease-in-out"
+                      className="relative h-full w-1/2 transition-transform"
                       style={{
                         ...transitionStyle,
-                        transformStyle: 'preserve-3d',
+                        transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'right center',
-                        transform: step >= 2 && !rtl ? 'rotateY(-180deg)' : 'rotateY(0deg)',
+                        opacity: isLite && step >= 2 && !rtl ? 0 : 1,
+                        transform:
+                          step >= 2 && !rtl
+                            ? isLite
+                              ? 'scaleX(0.02)'
+                              : 'rotateY(-180deg)'
+                            : isLite
+                              ? 'scaleX(1)'
+                              : 'rotateY(0deg)',
                       }}
                     >
-                      {renderCell(pairAt(row, 0), 'Y', `cn-${row}-0`)}
+                      {renderCell(cellPairForLiteOr3D(row, 0), 'Y', `cn-${row}-0`)}
                     </div>
                     <div
-                      className="relative h-full w-1/2 transition-transform ease-in-out"
+                      className="relative h-full w-1/2 transition-transform"
                       style={{
                         ...transitionStyle,
-                        transformStyle: 'preserve-3d',
+                        transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'left center',
-                        transform: step >= 2 && rtl ? 'rotateY(180deg)' : 'rotateY(0deg)',
+                        opacity: isLite && step >= 2 && rtl ? 0 : 1,
+                        transform:
+                          step >= 2 && rtl
+                            ? isLite
+                              ? 'scaleX(0.02)'
+                              : 'rotateY(180deg)'
+                            : isLite
+                              ? 'scaleX(1)'
+                              : 'rotateY(0deg)',
                       }}
                     >
-                      {renderCell(pairAt(row, 1), 'Y', `cn-${row}-1`)}
+                      {renderCell(cellPairForLiteOr3D(row, 1), 'Y', `cn-${row}-1`)}
                     </div>
                     {step === 0 && row > 0 && (
                       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center border-t-2 border-dashed border-rose-500">

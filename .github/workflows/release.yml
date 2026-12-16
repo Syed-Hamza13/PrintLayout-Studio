@@ -1,4 +1,4 @@
-name: Release Portable Windows Build
+name: Release Portable & Installer Windows Builds
 
 on:
   push:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release-windows:
-    name: Build & Publish Portable Windows Edition
+    name: Build & Publish Windows Installer + Portable
     runs-on: windows-latest
 
     steps:
@@ -38,14 +38,60 @@ jobs:
           npm run lint
           npm test
 
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
       - name: Build portable Windows package
         run: npm run package:portable
 
-      - name: Upload workflow artifact
+      - name: Sign launcher executable (when code-signing secrets are configured)
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CERT_B64) -or [string]::IsNullOrWhiteSpace($env:CERT_PASS)) {
+            Write-Host "No WINDOWS_CERT_PFX_BASE64 / WINDOWS_CERT_PASSWORD secrets set — skipping signing."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found on runner" }
+          & $signtool sign /f $pfx /p $env:CERT_PASS /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist/PrintLayout-Studio-Portable/PrintLayout-Studio.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed for PrintLayout-Studio.exe" }
+          Compress-Archive -Path "dist/PrintLayout-Studio-Portable" -DestinationPath "dist/PrintLayout-Studio-Portable.zip" -Force
+
+      - name: Build Windows Setup installer
+        run: npm run package:installer
+
+      - name: Sign Setup installer (when code-signing secrets are configured)
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CERT_B64) -or [string]::IsNullOrWhiteSpace($env:CERT_PASS)) {
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          & $signtool sign /f $pfx /p $env:CERT_PASS /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist/PrintLayout-Studio-Setup.exe"
+          $code = $LASTEXITCODE
+          Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          if ($code -ne 0) { throw "signtool failed for PrintLayout-Studio-Setup.exe" }
+
+      - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PrintLayout-Studio-Portable
-          path: dist/PrintLayout-Studio-Portable.zip
+          name: PrintLayout-Studio-Windows
+          path: |
+            dist/PrintLayout-Studio-Setup.exe
+            dist/PrintLayout-Studio-Portable.zip
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -53,8 +99,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          $zip = "dist/PrintLayout-Studio-Portable.zip"
-          if (-not (Test-Path $zip)) { throw "Missing $zip" }
+          $setupExe = "dist/PrintLayout-Studio-Setup.exe"
+          $portableZip = "dist/PrintLayout-Studio-Portable.zip"
+          if (-not (Test-Path $setupExe)) { throw "Missing $setupExe" }
+          if (-not (Test-Path $portableZip)) { throw "Missing $portableZip" }
 
           $exists = $false
           try {
@@ -65,7 +113,7 @@ jobs:
           }
 
           if ($exists) {
-            gh release upload $env:TAG_NAME $zip --clobber
+            gh release upload $env:TAG_NAME $setupExe $portableZip --clobber
           } else {
-            gh release create $env:TAG_NAME $zip --title "PrintLayout Studio $env:TAG_NAME (Portable Windows)" --generate-notes
+            gh release create $env:TAG_NAME $setupExe $portableZip --title "PrintLayout Studio $env:TAG_NAME (Windows)" --generate-notes
           }

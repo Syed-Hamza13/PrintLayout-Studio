@@ -53,6 +53,7 @@ export function BookPageGraphic({
             src={url}
             alt={`Page ${sourcePage}`}
             draggable={false}
+            decoding="async"
             className="select-none object-contain"
             style={
               crop
@@ -76,7 +77,7 @@ export function BookPageGraphic({
       )}
 
       {showBadge && (
-        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-ink-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-xs">
+        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-ink-900/85 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-xs">
           {label ?? `P${sourcePage}`}
         </span>
       )}

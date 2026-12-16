@@ -6,8 +6,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export type ThumbnailMap = ReadonlyMap<number, HTMLCanvasElement>;
 
-/** Previews never need print resolution, so pages are rasterised at this longest edge. */
-export const THUMBNAIL_MAX_SIDE = 460;
+/** Base thumbnail longest edge: fast for strips & instant grid layout while hi-res loads on demand. */
+export const THUMBNAIL_MAX_SIDE = 680;
+
+/** High-resolution longest edge for main sheet zoom, fold stage, and flipbook text clarity. */
+export const HIRES_MAX_SIDE = 2400;
 
 export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   const bytes = await file.arrayBuffer();

@@ -5,6 +5,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const appVersion = String(pkg.version || '0.1.0').replace(/[^0-9.]/g, '') || '0.1.0';
+const assemblyVersion = `${appVersion.split('.').slice(0, 3).join('.')}.0`;
+
 const distDir = join(root, 'dist');
 const outDir = join(distDir, 'PrintLayout-Studio-Portable');
 const runtimeDir = join(outDir, 'runtime');
@@ -44,17 +48,17 @@ function buildIcoFromPng(pngPath, icoPath) {
   execFileSync('powershell', ['-NoProfile', '-Command', psScript], { stdio: 'inherit' });
   const pngBytes = readFileSync(resizedPng);
   const header = Buffer.alloc(22);
-  header.writeUInt16LE(0, 0); // Reserved
-  header.writeUInt16LE(1, 2); // Type: 1 = ICO
-  header.writeUInt16LE(1, 4); // Image count
-  header.writeUInt8(0, 6); // Width: 0 = 256px
-  header.writeUInt8(0, 7); // Height: 0 = 256px
-  header.writeUInt8(0, 8); // Color count
-  header.writeUInt8(0, 9); // Reserved
-  header.writeUInt16LE(1, 10); // Planes
-  header.writeUInt16LE(32, 12); // Bits per pixel
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 4);
+  header.writeUInt8(0, 6);
+  header.writeUInt8(0, 7);
+  header.writeUInt8(0, 8);
+  header.writeUInt8(0, 9);
+  header.writeUInt16LE(1, 10);
+  header.writeUInt16LE(32, 12);
   header.writeUInt32LE(pngBytes.length, 14);
-  header.writeUInt32LE(22, 18); // Image offset
+  header.writeUInt32LE(22, 18);
   writeFileSync(icoPath, Buffer.concat([header, pngBytes]));
 }
 
@@ -63,8 +67,17 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+
+[assembly: AssemblyTitle("PrintLayout Studio")]
+[assembly: AssemblyDescription("Local PDF N-up and Booklet Imposition Tool")]
+[assembly: AssemblyCompany("Syed Hamza")]
+[assembly: AssemblyProduct("PrintLayout Studio")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Syed Hamza (MIT License)")]
+[assembly: AssemblyVersion("${assemblyVersion}")]
+[assembly: AssemblyFileVersion("${assemblyVersion}")]
 
 namespace PrintLayoutPortable {
   class Program {
@@ -137,6 +150,18 @@ namespace PrintLayoutPortable {
       }
     }
 
+    private static bool IsWritableDir(string dir) {
+      try {
+        Directory.CreateDirectory(dir);
+        string probe = Path.Combine(dir, ".write-test-" + Process.GetCurrentProcess().Id);
+        File.WriteAllText(probe, "ok");
+        File.Delete(probe);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     static int Main(string[] args) {
       Console.Title = "PrintLayout Studio";
       string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\\\', '/');
@@ -144,8 +169,19 @@ namespace PrintLayoutPortable {
       string nodeExe = Path.Combine(runtimeDir, "node.exe");
       string serverScript = Path.Combine(runtimeDir, "server.cjs");
       string clientDir = Path.Combine(runtimeDir, "client");
-      string dataDir = Path.Combine(baseDir, "data");
-      string tmpDir = Path.Combine(baseDir, "tmp");
+      bool isPortable = File.Exists(Path.Combine(baseDir, "portable.flag"));
+
+      string localUserData = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PrintLayout Studio"
+      );
+
+      string dataDir = (isPortable && IsWritableDir(Path.Combine(baseDir, "data")))
+        ? Path.Combine(baseDir, "data")
+        : Path.Combine(localUserData, "data");
+      string tmpDir = (isPortable && IsWritableDir(Path.Combine(baseDir, "tmp")))
+        ? Path.Combine(baseDir, "tmp")
+        : Path.Combine(localUserData, "tmp");
 
       if (!File.Exists(nodeExe) || !File.Exists(serverScript) || !File.Exists(Path.Combine(clientDir, "index.html"))) {
         Console.ForegroundColor = ConsoleColor.Red;
@@ -279,7 +315,6 @@ if (!existsSync(cscPath)) {
 
 run(isWindows ? 'npm.cmd' : 'npm', ['run', 'build'], 'Building shared, client, and server');
 
-// Preserve existing portable data/templates.json if re-packaging in place
 const existingTemplates = join(dataDir, 'templates.json');
 let preservedTemplates = null;
 if (existsSync(existingTemplates)) {
@@ -321,7 +356,7 @@ execFileSync(
 );
 
 const logoPath = join(root, 'client', 'public', 'printlayout-studio-logo.png');
-const icoPath = join(stageDir, 'app.ico');
+const icoPath = join(runtimeDir, 'app.ico');
 if (existsSync(logoPath)) {
   console.log('[portable] Generating Windows app icon from printlayout-studio-logo.png...');
   buildIcoFromPng(logoPath, icoPath);
@@ -335,6 +370,7 @@ if (existsSync(icoPath)) cscArgs.push(`/win32icon:${icoPath}`);
 cscArgs.push(csPath);
 execFileSync(cscPath, cscArgs, { stdio: 'inherit' });
 
+writeFileSync(join(outDir, 'portable.flag'), 'portable\r\n', 'utf8');
 writeFileSync(join(outDir, 'Start PrintLayout Studio.bat'), BAT_LAUNCHER.replace(/\n/g, '\r\n'), 'utf8');
 writeFileSync(join(outDir, 'README.txt'), PORTABLE_README.replace(/\n/g, '\r\n'), 'utf8');
 
