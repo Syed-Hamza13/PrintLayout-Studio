@@ -35,8 +35,10 @@ const FLIP_MS = 520;
 const LITE_MS = 220;
 
 /**
- * Interactive book spread reader. Offers full 3D page-turning physics plus a lightweight
- * 2D Lite mode so low-end computers stay completely smooth and crisp.
+ * Interactive book spread reader.
+ * In 3D mode, flips pages with 3D perspective physics and settles onto native crisp 2D
+ * surfaces when stationary so text matches printed-PDF sharpness.
+ * In Lite mode, uses lightweight 2D slide transitions for locked 60fps on low-end PCs.
  */
 export function FlipBookViewer({
   leaves,
@@ -55,6 +57,7 @@ export function FlipBookViewer({
   const isLite = motionMode === 'lite';
   const [currentLeaf, setCurrentLeaf] = useState(() => Math.min(Math.max(0, initialLeaf), totalLeaves));
   const [turningLeaf, setTurningLeaf] = useState<number | null>(null);
+  const [turnDir, setTurnDir] = useState<'next' | 'prev' | null>(null);
   const [zoom, setZoom] = useState(1);
   const [autoFlip, setAutoFlip] = useState(false);
   const [showPageNumbers, setShowPageNumbers] = useState(true);
@@ -73,7 +76,9 @@ export function FlipBookViewer({
       const clamped = Math.min(Math.max(0, target), totalLeaves);
       if (clamped === currentLeaf) return;
 
-      const moving = clamped > currentLeaf ? currentLeaf : clamped;
+      const forward = clamped > currentLeaf;
+      const moving = forward ? currentLeaf : clamped;
+      setTurnDir(forward ? (rtl ? 'prev' : 'next') : rtl ? 'next' : 'prev');
       setTurningLeaf(moving);
       setCurrentLeaf(clamped);
       onAnimatingChange?.(true);
@@ -85,7 +90,7 @@ export function FlipBookViewer({
         onAnimatingChange?.(false);
       }, waitMs);
     },
-    [currentLeaf, isLite, onAnimatingChange, totalLeaves],
+    [currentLeaf, isLite, onAnimatingChange, rtl, totalLeaves],
   );
 
   const flipNext = useCallback(() => goToLeaf(currentLeaf + 1), [currentLeaf, goToLeaf]);
@@ -98,7 +103,6 @@ export function FlipBookViewer({
     };
   }, [onAnimatingChange]);
 
-  // Auto-flip playback
   useEffect(() => {
     if (!autoFlip) return;
     if (currentLeaf >= totalLeaves) {
@@ -111,7 +115,6 @@ export function FlipBookViewer({
     return () => window.clearTimeout(id);
   }, [autoFlip, currentLeaf, isLite, totalLeaves, goToLeaf]);
 
-  // Keyboard navigation when active
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -188,7 +191,6 @@ export function FlipBookViewer({
     );
   }
 
-  // Spread pages for Lite 2D rendering.
   const leftSide =
     currentLeaf === 0
       ? rtl
@@ -214,6 +216,11 @@ export function FlipBookViewer({
         : rtl
           ? leaves[currentLeaf - 1].verso
           : leaves[currentLeaf].recto;
+
+  // Render crisp 2D resting spread whenever idle (in both Lite mode and settled 3D mode) so text stays printed-PDF sharp.
+  const show3DTurning = !isLite && turningLeaf !== null;
+  const liteAnimClass =
+    isLite && turnDir === 'next' ? 'animate-lite-next' : isLite && turnDir === 'prev' ? 'animate-lite-prev' : '';
 
   return (
     <div className="flex h-full flex-col items-center justify-between gap-2.5 overflow-hidden px-3 py-2.5">
@@ -242,7 +249,7 @@ export function FlipBookViewer({
 
           <div
             className="flex items-center gap-0.5 rounded-lg border border-ink-200 bg-ink-50 p-0.5"
-            title="Switch between 3D page flip and Lite 2D view for low-end PCs"
+            title="Switch between 3D page flip and Lite 2D animation for low-end PCs"
           >
             <button
               type="button"
@@ -312,10 +319,105 @@ export function FlipBookViewer({
           <ChevronRight size={24} />
         </button>
 
-        {isLite ? (
-          /* Ultra-lightweight sharp 2D spread viewer for low-end PCs */
+        {show3DTurning ? (
+          /* 3D Page-Turn Physics (only mounted during active 520ms turn for smooth animation) */
+          <div style={{ perspective: '2800px' }}>
+            <div
+              className="relative transition-transform duration-500 ease-out"
+              style={{
+                width: `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`,
+                aspectRatio: String(pageAspect * 2),
+                transformStyle: 'preserve-3d',
+                transform: closedShiftPct !== 0 ? `translateX(${closedShiftPct}%)` : undefined,
+              }}
+            >
+              {currentLeaf > 0 && (
+                <div
+                  className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
+                    rtl ? 'right-0' : 'left-0'
+                  }`}
+                />
+              )}
+              {currentLeaf < totalLeaves && (
+                <div
+                  className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
+                    rtl ? 'left-0' : 'right-0'
+                  }`}
+                />
+              )}
+
+              {visibleLeaves.map((leaf) => {
+                const turned = leaf.index < currentLeaf;
+                const isTurning = turningLeaf === leaf.index;
+                const isNearby = Math.abs(leaf.index - currentLeaf) <= 1;
+                const zIndex = isTurning ? totalLeaves + 10 : turned ? leaf.index + 1 : totalLeaves - leaf.index;
+                const rotateY = turned ? (rtl ? 180 : -180) : 0;
+
+                return (
+                  <div
+                    key={leaf.index}
+                    className={`absolute top-0 bottom-0 w-1/2 select-none ${rtl ? 'left-0' : 'right-0'}`}
+                    style={{
+                      willChange: isTurning || isNearby ? 'transform' : 'auto',
+                      transformStyle: 'preserve-3d',
+                      transformOrigin: rtl ? 'right center' : 'left center',
+                      transform: `rotateY(${rotateY}deg)`,
+                      transition: `transform ${FLIP_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+                      zIndex,
+                    }}
+                  >
+                    <div
+                      className="absolute inset-0 overflow-hidden border border-slate-300/70 bg-white"
+                      style={{
+                        backfaceVisibility: 'hidden',
+                        borderRadius: rtl ? '4px 0 0 4px' : '0 4px 4px 0',
+                        boxShadow: isTurning
+                          ? '0 10px 26px rgba(0,0,0,0.32)'
+                          : '0 3px 10px rgba(0,0,0,0.2)',
+                      }}
+                    >
+                      <BookPageGraphic
+                        url={pages.getPageUrl(leaf.recto.sourcePage)}
+                        sourcePage={leaf.recto.sourcePage}
+                        blank={leaf.recto.blank}
+                        rotation={leaf.recto.rotation}
+                        crop={leaf.recto.crop}
+                        label={`Book ${leaf.recto.bookPage}${leaf.recto.sourcePage ? ` · P${leaf.recto.sourcePage}` : ''}`}
+                        showBadge={showPageNumbers}
+                      />
+                    </div>
+
+                    <div
+                      className="absolute inset-0 overflow-hidden border border-slate-300/70 bg-white"
+                      style={{
+                        backfaceVisibility: 'hidden',
+                        transform: 'rotateY(180deg)',
+                        borderRadius: rtl ? '0 4px 4px 0' : '4px 0 0 4px',
+                        boxShadow: isTurning
+                          ? '0 10px 26px rgba(0,0,0,0.32)'
+                          : '0 3px 10px rgba(0,0,0,0.2)',
+                      }}
+                    >
+                      <BookPageGraphic
+                        url={pages.getPageUrl(leaf.verso.sourcePage)}
+                        sourcePage={leaf.verso.sourcePage}
+                        blank={leaf.verso.blank}
+                        rotation={leaf.verso.rotation}
+                        crop={leaf.verso.crop}
+                        label={`Book ${leaf.verso.bookPage}${leaf.verso.sourcePage ? ` · P${leaf.verso.sourcePage}` : ''}`}
+                        showBadge={showPageNumbers}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* Sharp Native 2D Spread (zero preserve-3d blur at rest; animated slide in Lite mode) */
           <div
-            className="relative flex items-stretch justify-center transition-opacity duration-200"
+            key={isLite ? `lite-spread-${currentLeaf}` : 'settled-spread'}
+            className={`relative flex items-stretch justify-center ${liteAnimClass}`}
             style={{
               width:
                 leftSide && rightSide
@@ -342,6 +444,15 @@ export function FlipBookViewer({
                   label={`Book ${leftSide.bookPage}${leftSide.sourcePage ? ` · P${leftSide.sourcePage}` : ''}`}
                   showBadge={showPageNumbers}
                 />
+                {rightSide && (
+                  <div
+                    className="pointer-events-none absolute inset-y-0 right-0 w-6"
+                    style={{
+                      background:
+                        'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                    }}
+                  />
+                )}
               </div>
             )}
             {leftSide && rightSide && <div className="w-[2px] shrink-0 bg-slate-900/35" />}
@@ -363,135 +474,16 @@ export function FlipBookViewer({
                   label={`Book ${rightSide.bookPage}${rightSide.sourcePage ? ` · P${rightSide.sourcePage}` : ''}`}
                   showBadge={showPageNumbers}
                 />
+                {leftSide && (
+                  <div
+                    className="pointer-events-none absolute inset-y-0 left-0 w-6"
+                    style={{
+                      background:
+                        'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                    }}
+                  />
+                )}
               </div>
-            )}
-          </div>
-        ) : (
-          /* 3D Page-Flip Book Stage */
-          <div
-            className="relative transition-transform duration-500 ease-out"
-            style={{
-              width: `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`,
-              aspectRatio: String(pageAspect * 2),
-              perspective: '2800px',
-              transformStyle: 'preserve-3d',
-              transform: `translateX(${closedShiftPct}%)`,
-            }}
-          >
-            {currentLeaf > 0 && (
-              <div
-                className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
-                  rtl ? 'right-0' : 'left-0'
-                }`}
-              />
-            )}
-            {currentLeaf < totalLeaves && (
-              <div
-                className={`pointer-events-none absolute top-[2px] bottom-[2px] w-1/2 rounded-sm bg-slate-200 ${
-                  rtl ? 'left-0' : 'right-0'
-                }`}
-              />
-            )}
-
-            {visibleLeaves.map((leaf) => {
-              const turned = leaf.index < currentLeaf;
-              const isTurning = turningLeaf === leaf.index;
-              const isNearby = Math.abs(leaf.index - currentLeaf) <= 1;
-              const zIndex = isTurning ? totalLeaves + 10 : turned ? leaf.index + 1 : totalLeaves - leaf.index;
-              const rotateY = turned ? (rtl ? 180 : -180) : 0;
-
-              return (
-                <div
-                  key={leaf.index}
-                  className={`absolute top-0 bottom-0 w-1/2 select-none ${rtl ? 'left-0' : 'right-0'}`}
-                  style={{
-                    willChange: isTurning || isNearby ? 'transform' : 'auto',
-                    transformStyle: 'preserve-3d',
-                    transformOrigin: rtl ? 'right center' : 'left center',
-                    transform: `rotateY(${rotateY}deg)`,
-                    transition: `transform ${FLIP_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-                    zIndex,
-                  }}
-                >
-                  {/* Front (Recto) face */}
-                  <div
-                    role="button"
-                    tabIndex={-1}
-                    onClick={() => {
-                      if (!turned) flipNext();
-                    }}
-                    className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      borderRadius: rtl ? '4px 0 0 4px' : '0 4px 4px 0',
-                      boxShadow: isTurning
-                        ? '0 10px 26px rgba(0,0,0,0.32)'
-                        : '0 3px 10px rgba(0,0,0,0.2)',
-                    }}
-                  >
-                    <BookPageGraphic
-                      url={pages.getPageUrl(leaf.recto.sourcePage)}
-                      sourcePage={leaf.recto.sourcePage}
-                      blank={leaf.recto.blank}
-                      rotation={leaf.recto.rotation}
-                      crop={leaf.recto.crop}
-                      label={`Book ${leaf.recto.bookPage}${leaf.recto.sourcePage ? ` · P${leaf.recto.sourcePage}` : ''}`}
-                      showBadge={showPageNumbers}
-                    />
-                    <div
-                      className={`pointer-events-none absolute inset-y-0 w-6 ${rtl ? 'right-0' : 'left-0'}`}
-                      style={{
-                        background: rtl
-                          ? 'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)'
-                          : 'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
-                      }}
-                    />
-                  </div>
-
-                  {/* Back (Verso) face */}
-                  <div
-                    role="button"
-                    tabIndex={-1}
-                    onClick={() => {
-                      if (turned) flipPrev();
-                    }}
-                    className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      transform: 'rotateY(180deg)',
-                      borderRadius: rtl ? '0 4px 4px 0' : '4px 0 0 4px',
-                      boxShadow: isTurning
-                        ? '0 10px 26px rgba(0,0,0,0.32)'
-                        : '0 3px 10px rgba(0,0,0,0.2)',
-                    }}
-                  >
-                    <BookPageGraphic
-                      url={pages.getPageUrl(leaf.verso.sourcePage)}
-                      sourcePage={leaf.verso.sourcePage}
-                      blank={leaf.verso.blank}
-                      rotation={leaf.verso.rotation}
-                      crop={leaf.verso.crop}
-                      label={`Book ${leaf.verso.bookPage}${leaf.verso.sourcePage ? ` · P${leaf.verso.sourcePage}` : ''}`}
-                      showBadge={showPageNumbers}
-                    />
-                    <div
-                      className={`pointer-events-none absolute inset-y-0 w-6 ${rtl ? 'left-0' : 'right-0'}`}
-                      style={{
-                        background: rtl
-                          ? 'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)'
-                          : 'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-
-            {currentLeaf > 0 && currentLeaf < totalLeaves && (
-              <div
-                className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-slate-900/25"
-                style={{ zIndex: totalLeaves + 20 }}
-              />
             )}
           </div>
         )}
