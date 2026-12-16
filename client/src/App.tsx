@@ -54,7 +54,7 @@ export default function App() {
     file: docs.document?.file ?? null,
     priorityPages: bookPreviewOpen && modalPriorityPages.length > 0 ? modalPriorityPages : sheetPriorityPages,
     enabled: Boolean(docs.document?.file && planResult.plan),
-    encodeUrls: bookPreviewOpen,
+    encodeUrls: controls.config.mode === 'booklet' || bookPreviewOpen,
     paused: bookPreviewOpen ? modalAnimating : false,
     fallbackThumbs: thumbnails.thumbs,
   });

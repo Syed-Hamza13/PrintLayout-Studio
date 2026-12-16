@@ -172,10 +172,10 @@ export function BookletPreviewModal({
             <Badge tone="info">{modeLabel}</Badge>
             <Badge>{plan.sheets.length} sheet(s)</Badge>
             <Badge>{leaves.length * 2} book pages</Badge>
-            {hiRes.loadingCount > 0 && (
+            {hiRes.loadingCount > 1 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700">
                 <LoaderCircle size={12} className="animate-spin" />
-                Sharpening HD pages…
+                Loading HD pages…
               </span>
             )}
           </div>

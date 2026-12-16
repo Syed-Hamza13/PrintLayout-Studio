@@ -555,7 +555,7 @@ export function SheetFoldStage({
       >
         {/* 3D / Lite Interactive Sheet */}
         <div
-          className={`relative transition-transform ${settledFlatOverlay || settledCoverOverlay ? 'invisible pointer-events-none' : ''}`}
+          className="relative z-10 transition-transform"
           style={{
             ...transitionStyle,
             willChange: isAnimating ? 'transform' : 'auto',
@@ -948,7 +948,7 @@ export function SheetFoldStage({
         {/* Razor-sharp 2D resting overlays in 3D mode (eliminates preserve-3d texture blur when stationary) */}
         {settledFlatOverlay && (
           <div
-            className="absolute flex flex-col"
+            className="pointer-events-none absolute z-20 flex flex-col"
             style={{ width: stageWidth, aspectRatio: String(sheetAspect) }}
           >
             {Array.from({ length: plan.grid.rows }, (_, row) => (
@@ -1007,7 +1007,7 @@ export function SheetFoldStage({
 
         {settledCoverOverlay && (
           <div
-            className="absolute overflow-hidden border border-slate-300/80 bg-white shadow-2xl"
+            className="pointer-events-none absolute z-20 overflow-hidden border border-slate-300/80 bg-white shadow-2xl"
             style={{
               width: `calc(${stageWidth} / ${Math.max(1, plan.grid.columns)})`,
               aspectRatio: String(coverAspect),

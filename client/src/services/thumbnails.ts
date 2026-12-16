@@ -6,11 +6,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export type ThumbnailMap = ReadonlyMap<number, HTMLCanvasElement>;
 
-/** Base thumbnail longest edge: fast for strips & instant grid layout while hi-res loads on demand. */
+/** Fast base resolution used only for very large PDFs (> 36 pages) before hi-res upgrades visible sheets. */
 export const THUMBNAIL_MAX_SIDE = 680;
 
-/** High-resolution longest edge for main sheet zoom, fold stage, and flipbook text clarity. */
-export const HIRES_MAX_SIDE = 2400;
+/** Direct HD resolution loaded upfront for <= 36 page PDFs and on-demand for larger PDFs. */
+export const HIRES_MAX_SIDE = 1600;
 
 export async function openPdf(file: File): Promise<PDFDocumentProxy> {
   const bytes = await file.arrayBuffer();

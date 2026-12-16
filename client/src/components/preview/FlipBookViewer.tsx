@@ -76,9 +76,20 @@ export function FlipBookViewer({
       const clamped = Math.min(Math.max(0, target), totalLeaves);
       if (clamped === currentLeaf) return;
 
+      const delta = Math.abs(clamped - currentLeaf);
       const forward = clamped > currentLeaf;
-      const moving = forward ? currentLeaf : clamped;
       setTurnDir(forward ? (rtl ? 'prev' : 'next') : rtl ? 'next' : 'prev');
+
+      // Always update currentLeaf cleanly; animate 3D leaf turn when stepping one leaf (or in Lite mode).
+      if (!isLite && delta > 1) {
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        setTurningLeaf(null);
+        setCurrentLeaf(clamped);
+        onAnimatingChange?.(false);
+        return;
+      }
+
+      const moving = forward ? currentLeaf : clamped;
       setTurningLeaf(moving);
       setCurrentLeaf(clamped);
       onAnimatingChange?.(true);
@@ -217,8 +228,7 @@ export function FlipBookViewer({
           ? leaves[currentLeaf - 1].verso
           : leaves[currentLeaf].recto;
 
-  // Render crisp 2D resting spread whenever idle (in both Lite mode and settled 3D mode) so text stays printed-PDF sharp.
-  const show3DTurning = !isLite && turningLeaf !== null;
+  const showSettledOverlay = isLite || turningLeaf === null;
   const liteAnimClass =
     isLite && turnDir === 'next' ? 'animate-lite-next' : isLite && turnDir === 'prev' ? 'animate-lite-prev' : '';
 
@@ -319,9 +329,9 @@ export function FlipBookViewer({
           <ChevronRight size={24} />
         </button>
 
-        {show3DTurning ? (
-          /* 3D Page-Turn Physics (only mounted during active 520ms turn for smooth animation) */
-          <div style={{ perspective: '2800px' }}>
+        {/* Keep 3D book permanently mounted in 3D mode so CSS rotateY transitions always interpolate from previous angle */}
+        {!isLite && (
+          <div style={{ perspective: '2800px' }} className="relative z-10">
             <div
               className="relative transition-transform duration-500 ease-out"
               style={{
@@ -349,7 +359,6 @@ export function FlipBookViewer({
               {visibleLeaves.map((leaf) => {
                 const turned = leaf.index < currentLeaf;
                 const isTurning = turningLeaf === leaf.index;
-                const isNearby = Math.abs(leaf.index - currentLeaf) <= 1;
                 const zIndex = isTurning ? totalLeaves + 10 : turned ? leaf.index + 1 : totalLeaves - leaf.index;
                 const rotateY = turned ? (rtl ? 180 : -180) : 0;
 
@@ -358,7 +367,7 @@ export function FlipBookViewer({
                     key={leaf.index}
                     className={`absolute top-0 bottom-0 w-1/2 select-none ${rtl ? 'left-0' : 'right-0'}`}
                     style={{
-                      willChange: isTurning || isNearby ? 'transform' : 'auto',
+                      willChange: isTurning ? 'transform' : 'auto',
                       transformStyle: 'preserve-3d',
                       transformOrigin: rtl ? 'right center' : 'left center',
                       transform: `rotateY(${rotateY}deg)`,
@@ -367,7 +376,12 @@ export function FlipBookViewer({
                     }}
                   >
                     <div
-                      className="absolute inset-0 overflow-hidden border border-slate-300/70 bg-white"
+                      role="button"
+                      tabIndex={-1}
+                      onClick={() => {
+                        if (!turned) flipNext();
+                      }}
+                      className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
                       style={{
                         backfaceVisibility: 'hidden',
                         borderRadius: rtl ? '4px 0 0 4px' : '0 4px 4px 0',
@@ -388,7 +402,12 @@ export function FlipBookViewer({
                     </div>
 
                     <div
-                      className="absolute inset-0 overflow-hidden border border-slate-300/70 bg-white"
+                      role="button"
+                      tabIndex={-1}
+                      onClick={() => {
+                        if (turned) flipPrev();
+                      }}
+                      className="absolute inset-0 cursor-pointer overflow-hidden border border-slate-300/70 bg-white"
                       style={{
                         backfaceVisibility: 'hidden',
                         transform: 'rotateY(180deg)',
@@ -411,80 +430,91 @@ export function FlipBookViewer({
                   </div>
                 );
               })}
+
+              {currentLeaf > 0 && currentLeaf < totalLeaves && (
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-slate-900/25"
+                  style={{ zIndex: totalLeaves + 20 }}
+                />
+              )}
             </div>
           </div>
-        ) : (
-          /* Sharp Native 2D Spread (zero preserve-3d blur at rest; animated slide in Lite mode) */
-          <div
-            key={isLite ? `lite-spread-${currentLeaf}` : 'settled-spread'}
-            className={`relative flex items-stretch justify-center ${liteAnimClass}`}
-            style={{
-              width:
-                leftSide && rightSide
-                  ? `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`
-                  : `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect}), ${Math.round(44 * zoom)}vw)`,
-              aspectRatio: leftSide && rightSide ? String(pageAspect * 2) : String(pageAspect),
-            }}
-          >
-            {leftSide && (
-              <div
-                role="button"
-                tabIndex={-1}
-                onClick={rtl ? flipNext : flipPrev}
-                className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
-                  rightSide ? 'rounded-l' : 'rounded'
-                }`}
-              >
-                <BookPageGraphic
-                  url={pages.getPageUrl(leftSide.sourcePage)}
-                  sourcePage={leftSide.sourcePage}
-                  blank={leftSide.blank}
-                  rotation={leftSide.rotation}
-                  crop={leftSide.crop}
-                  label={`Book ${leftSide.bookPage}${leftSide.sourcePage ? ` · P${leftSide.sourcePage}` : ''}`}
-                  showBadge={showPageNumbers}
-                />
-                {rightSide && (
-                  <div
-                    className="pointer-events-none absolute inset-y-0 right-0 w-6"
-                    style={{
-                      background:
-                        'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
-                    }}
+        )}
+
+        {/* Crisp native 2D reading surface on top when stationary (eliminates preserve-3d blur while reading) */}
+        {showSettledOverlay && (
+          <div className={isLite ? 'relative z-20 flex items-center justify-center' : 'pointer-events-none absolute inset-0 z-20 flex items-center justify-center'}>
+            <div
+              key={isLite ? `lite-spread-${currentLeaf}` : 'settled-spread'}
+              className={`pointer-events-auto relative flex items-stretch justify-center ${liteAnimClass}`}
+              style={{
+                width:
+                  leftSide && rightSide
+                    ? `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect * 2}), ${Math.round(88 * zoom)}vw)`
+                    : `min(calc(${Math.round(73 * zoom)}vh * ${pageAspect}), ${Math.round(44 * zoom)}vw)`,
+                aspectRatio: leftSide && rightSide ? String(pageAspect * 2) : String(pageAspect),
+              }}
+            >
+              {leftSide && (
+                <div
+                  role="button"
+                  tabIndex={-1}
+                  onClick={rtl ? flipNext : flipPrev}
+                  className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
+                    rightSide ? 'rounded-l' : 'rounded'
+                  }`}
+                >
+                  <BookPageGraphic
+                    url={pages.getPageUrl(leftSide.sourcePage)}
+                    sourcePage={leftSide.sourcePage}
+                    blank={leftSide.blank}
+                    rotation={leftSide.rotation}
+                    crop={leftSide.crop}
+                    label={`Book ${leftSide.bookPage}${leftSide.sourcePage ? ` · P${leftSide.sourcePage}` : ''}`}
+                    showBadge={showPageNumbers}
                   />
-                )}
-              </div>
-            )}
-            {leftSide && rightSide && <div className="w-[2px] shrink-0 bg-slate-900/35" />}
-            {rightSide && (
-              <div
-                role="button"
-                tabIndex={-1}
-                onClick={rtl ? flipPrev : flipNext}
-                className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
-                  leftSide ? 'rounded-r' : 'rounded'
-                }`}
-              >
-                <BookPageGraphic
-                  url={pages.getPageUrl(rightSide.sourcePage)}
-                  sourcePage={rightSide.sourcePage}
-                  blank={rightSide.blank}
-                  rotation={rightSide.rotation}
-                  crop={rightSide.crop}
-                  label={`Book ${rightSide.bookPage}${rightSide.sourcePage ? ` · P${rightSide.sourcePage}` : ''}`}
-                  showBadge={showPageNumbers}
-                />
-                {leftSide && (
-                  <div
-                    className="pointer-events-none absolute inset-y-0 left-0 w-6"
-                    style={{
-                      background:
-                        'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
-                    }}
+                  {rightSide && (
+                    <div
+                      className="pointer-events-none absolute inset-y-0 right-0 w-6"
+                      style={{
+                        background:
+                          'linear-gradient(to left, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+              {leftSide && rightSide && <div className="w-[2px] shrink-0 bg-slate-900/35" />}
+              {rightSide && (
+                <div
+                  role="button"
+                  tabIndex={-1}
+                  onClick={rtl ? flipPrev : flipNext}
+                  className={`relative flex-1 cursor-pointer overflow-hidden border border-slate-300/80 bg-white shadow-xl ${
+                    leftSide ? 'rounded-r' : 'rounded'
+                  }`}
+                >
+                  <BookPageGraphic
+                    url={pages.getPageUrl(rightSide.sourcePage)}
+                    sourcePage={rightSide.sourcePage}
+                    blank={rightSide.blank}
+                    rotation={rightSide.rotation}
+                    crop={rightSide.crop}
+                    label={`Book ${rightSide.bookPage}${rightSide.sourcePage ? ` · P${rightSide.sourcePage}` : ''}`}
+                    showBadge={showPageNumbers}
                   />
-                )}
-              </div>
-            )}
+                  {leftSide && (
+                    <div
+                      className="pointer-events-none absolute inset-y-0 left-0 w-6"
+                      style={{
+                        background:
+                          'linear-gradient(to right, rgba(15,23,42,0.14), rgba(15,23,42,0.03) 45%, transparent)',
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

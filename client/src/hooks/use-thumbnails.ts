@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { openPdf, renderThumbnail, type ThumbnailMap } from '../services/thumbnails';
+import { HIRES_MAX_SIDE, openPdf, renderThumbnail, THUMBNAIL_MAX_SIDE, type ThumbnailMap } from '../services/thumbnails';
 
 export type ThumbnailStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -10,11 +10,11 @@ export interface ThumbnailController {
   error: string | null;
 }
 
-const PUBLISH_EVERY = 4;
+const DIRECT_HIRES_PAGE_LIMIT = 36;
 
 /**
- * Renders low-resolution page images in the browser. They are only used to draw the preview,
- * while the exported PDF embeds the real vector pages from the server.
+ * Renders page images directly at crisp HD (1600px) upfront for PDFs up to 36 pages,
+ * or fast base thumbnails (680px) for huge PDFs so initial preview never lags.
  */
 export function useThumbnails(file: File | null): ThumbnailController {
   const [thumbs, setThumbs] = useState<ThumbnailMap>(new Map());
@@ -40,7 +40,7 @@ export function useThumbnails(file: File | null): ThumbnailController {
     const publish = (done: number, total: number) => {
       if (cancelled) return;
       setProgress({ done, total });
-      if (done % PUBLISH_EVERY === 0 || done === total) setThumbs(new Map(collected));
+      if (done === 1 || done % 2 === 0 || done === total) setThumbs(new Map(collected));
     };
 
     void (async () => {
@@ -48,11 +48,12 @@ export function useThumbnails(file: File | null): ThumbnailController {
       try {
         pdf = await openPdf(file);
         if (cancelled) return;
+        const maxSide = pdf.numPages <= DIRECT_HIRES_PAGE_LIMIT ? HIRES_MAX_SIDE : THUMBNAIL_MAX_SIDE;
         setProgress({ done: 0, total: pdf.numPages });
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           if (cancelled) break;
           try {
-            collected.set(pageNumber, await renderThumbnail(pdf!, pageNumber));
+            collected.set(pageNumber, await renderThumbnail(pdf!, pageNumber, maxSide));
           } catch {
             // Unreadable pages stay as placeholders in the preview.
           }
