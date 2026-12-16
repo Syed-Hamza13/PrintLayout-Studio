@@ -23,6 +23,53 @@ const CELL = '#c8d3e8';
 const BLANK = '#e6ebf5';
 const ROTATED = '#d97706';
 
+const mipCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement[]>();
+
+/**
+ * Downscaling a 2400px canvas directly to ~200px in one Canvas2D drawImage call produces
+ * broken, speckled strokes in Chromium/Skia. Halving iteratively into a cached mip chain
+ * keeps every downscale step <= 2x so text stays legible at any zoom level.
+ */
+function pickMipSource(source: HTMLCanvasElement, targetDeviceW: number, targetDeviceH: number): HTMLCanvasElement {
+  const reqW = Math.max(1, targetDeviceW);
+  const reqH = Math.max(1, targetDeviceH);
+  if (source.width <= reqW * 2 && source.height <= reqH * 2) return source;
+
+  let chain = mipCache.get(source);
+  if (!chain) {
+    chain = [source];
+    mipCache.set(source, chain);
+  }
+
+  let best = chain[0];
+  for (let i = 1; i < 6; i += 1) {
+    let next = chain[i];
+    if (!next) {
+      const prev = chain[i - 1];
+      const nw = Math.floor(prev.width / 2);
+      const nh = Math.floor(prev.height / 2);
+      if (nw < 64 || nh < 64) break;
+      const step = document.createElement('canvas');
+      step.width = nw;
+      step.height = nh;
+      const sctx = step.getContext('2d');
+      if (!sctx) break;
+      sctx.imageSmoothingEnabled = true;
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(prev, 0, 0, nw, nh);
+      chain[i] = step;
+      next = step;
+    }
+
+    if (next.width >= reqW && next.height >= reqH) {
+      best = next;
+    } else {
+      break;
+    }
+  }
+  return best;
+}
+
 /** Paints one physical sheet exactly the way the exporter lays it out. */
 export function drawSheet({
   canvas,
@@ -56,7 +103,7 @@ export function drawSheet({
   if (guides.showMargins) drawGuides(ctx, plan, k);
   if (guides.showCells) drawCells(ctx, plan, side, k);
 
-  for (const placed of side.pages) drawPlaced(ctx, placed, k, thumbs, getHiResCanvas);
+  for (const placed of side.pages) drawPlaced(ctx, placed, k, dpr, thumbs, getHiResCanvas);
 
   drawMarks(ctx, plan, side, config, k);
   if (guides.showPageLabels) {
@@ -92,6 +139,7 @@ function drawPlaced(
   ctx: CanvasRenderingContext2D,
   placed: PlacedPage,
   k: number,
+  dpr: number,
   thumbs: ThumbnailMap,
   getHiResCanvas?: (pageNumber: number | null) => HTMLCanvasElement | null,
 ): void {
@@ -120,15 +168,21 @@ function drawPlaced(
   if (angle !== 0) ctx.rotate(angle);
 
   if (placed.crop) {
-    const sx = placed.crop.x * thumb.width;
-    const sy = placed.crop.y * thumb.height;
-    const sw = Math.max(1, placed.crop.w * thumb.width);
-    const sh = Math.max(1, placed.crop.h * thumb.height);
-    ctx.drawImage(thumb, sx, sy, sw, sh, -bw / 2, -bh / 2, bw, bh);
+    const src = pickMipSource(
+      thumb,
+      (bw * dpr) / Math.max(0.05, placed.crop.w),
+      (bh * dpr) / Math.max(0.05, placed.crop.h),
+    );
+    const sx = placed.crop.x * src.width;
+    const sy = placed.crop.y * src.height;
+    const sw = Math.max(1, placed.crop.w * src.width);
+    const sh = Math.max(1, placed.crop.h * src.height);
+    ctx.drawImage(src, sx, sy, sw, sh, -bw / 2, -bh / 2, bw, bh);
   } else {
     const dw = placed.naturalSize.width * placed.scale * k;
     const dh = placed.naturalSize.height * placed.scale * k;
-    ctx.drawImage(thumb, -dw / 2, -dh / 2, dw, dh);
+    const src = pickMipSource(thumb, dw * dpr, dh * dpr);
+    ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
   }
   ctx.restore();
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Box,
@@ -68,8 +68,9 @@ function uncompensate(page: PlacedPage | null, backSideRot: 0 | 180): PageRotati
 }
 
 /**
- * Interactive sheet folding stage with optimized GPU 3D folding and a dedicated
- * Lite (2D) mode so even low-end PCs stay smooth at 60fps.
+ * Interactive sheet folding stage:
+ * - 3D mode runs smooth GPU 3D folds and places a crisp native 2D surface when resting at flat/cover steps.
+ * - Lite mode runs ultra-lightweight 2D GPU folds for locked 60fps on low-end PCs.
  */
 export function SheetFoldStage({
   plan,
@@ -100,7 +101,9 @@ export function SheetFoldStage({
   const [autoAdvance, setAutoAdvance] = useState(autoAdvanceToBook);
   const [showBack, setShowBack] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
+  const [isAnimating, setIsAnimating] = useState(false);
   const waitForUnfoldRef = useRef(false);
+  const animTimerRef = useRef<number | null>(null);
 
   const timing = FOLD_TIMINGS[speed];
   const durationMs = isLite ? timing.liteMs : timing.cssMs;
@@ -110,16 +113,30 @@ export function SheetFoldStage({
     transitionTimingFunction: FOLD_EASE,
   };
 
-  // Notify parent when fold CSS transitions are actively running so hi-res PDF work pauses cleanly.
+  const triggerAnimationWindow = useCallback(() => {
+    setIsAnimating(true);
+    onAnimatingChange?.(true);
+    if (animTimerRef.current !== null) window.clearTimeout(animTimerRef.current);
+    animTimerRef.current = window.setTimeout(() => {
+      setIsAnimating(false);
+      onAnimatingChange?.(false);
+    }, durationMs + 50);
+  }, [durationMs, onAnimatingChange]);
+
   useEffect(() => {
-    if (!onAnimatingChange) return;
-    onAnimatingChange(true);
-    const id = window.setTimeout(() => onAnimatingChange(false), durationMs + 50);
     return () => {
-      window.clearTimeout(id);
-      onAnimatingChange(false);
+      if (animTimerRef.current !== null) window.clearTimeout(animTimerRef.current);
+      onAnimatingChange?.(false);
     };
-  }, [durationMs, onAnimatingChange, showBack, step]);
+  }, [onAnimatingChange]);
+
+  const applyStep = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      triggerAnimationWindow();
+      setStep(next);
+    },
+    [triggerAnimationWindow],
+  );
 
   const safeSheetIndex = Math.min(sheetIndex, Math.max(0, plan.sheets.length - 1));
   const sheet = plan.sheets[safeSheetIndex];
@@ -132,6 +149,7 @@ export function SheetFoldStage({
     waitForUnfoldRef.current = false;
     setStep(0);
     setShowBack(false);
+    setIsAnimating(false);
     setPlaying(autoStart);
     setAutoAdvance(autoAdvanceToBook);
   }, [safeSheetIndex, autoStart, autoAdvanceToBook, quarto, octavo, cutNest]);
@@ -143,14 +161,14 @@ export function SheetFoldStage({
       const delay = waitForUnfoldRef.current ? durationMs + timing.startMs : timing.startMs;
       const startDelay = window.setTimeout(() => {
         waitForUnfoldRef.current = false;
-        setStep(1);
+        applyStep(1);
       }, delay);
       return () => window.clearTimeout(startDelay);
     }
 
     if (step < maxStep) {
       const foldDelay = window.setTimeout(() => {
-        setStep((prev) => Math.min(maxStep, prev + 1));
+        applyStep((prev) => Math.min(maxStep, prev + 1));
       }, isLite ? Math.round(timing.stepMs * 0.72) : timing.stepMs);
       return () => window.clearTimeout(foldDelay);
     }
@@ -165,7 +183,7 @@ export function SheetFoldStage({
     }
 
     setPlaying(false);
-  }, [playing, step, maxStep, timing, durationMs, isLite, autoAdvance, onCompleteToBook, safeSheetIndex]);
+  }, [playing, step, maxStep, timing, durationMs, isLite, autoAdvance, applyStep, onCompleteToBook, safeSheetIndex]);
 
   useEffect(() => {
     if (!active) return;
@@ -175,13 +193,13 @@ export function SheetFoldStage({
         setPlaying(false);
         setAutoAdvance(false);
         setShowBack(false);
-        setStep((prev) => Math.min(maxStep, prev + 1));
+        applyStep((prev) => Math.min(maxStep, prev + 1));
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         setPlaying(false);
         setAutoAdvance(false);
         setShowBack(false);
-        setStep((prev) => Math.max(0, prev - 1));
+        applyStep((prev) => Math.max(0, prev - 1));
       } else if (event.key === 'Enter') {
         event.preventDefault();
         setPlaying(false);
@@ -191,13 +209,13 @@ export function SheetFoldStage({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, maxStep, onCompleteToBook, safeSheetIndex]);
+  }, [active, applyStep, maxStep, onCompleteToBook, safeSheetIndex]);
 
   const replay = () => {
     setShowBack(false);
     setAutoAdvance(false);
     waitForUnfoldRef.current = step > 0;
-    setStep(0);
+    if (step > 0) applyStep(0);
     setPlaying(true);
   };
 
@@ -205,14 +223,14 @@ export function SheetFoldStage({
     setPlaying(false);
     setAutoAdvance(false);
     setShowBack(false);
-    setStep((prev) => Math.max(0, prev - 1));
+    if (step > 0) applyStep((prev) => Math.max(0, prev - 1));
   };
 
   const nextStep = () => {
     setPlaying(false);
     setAutoAdvance(false);
     setShowBack(false);
-    setStep((prev) => Math.min(maxStep, prev + 1));
+    if (step < maxStep) applyStep((prev) => Math.min(maxStep, prev + 1));
   };
 
   const stepsInfo = useMemo(() => {
@@ -301,7 +319,6 @@ export function SheetFoldStage({
   );
 
   const renderCell = (pair: CellPair, backAxis: 'X' | 'Y', id: string) => {
-    // Lite mode uses pure 2D flat layers (zero 3D preserve-3d / backface-visibility cost).
     if (isLite) {
       if (showBack && step === 0) {
         return renderGraphic(pair.back, pair.backRot, `${id}-lite-b`);
@@ -321,7 +338,6 @@ export function SheetFoldStage({
     );
   };
 
-  // Lite mode keeps mirror horizontal symmetry when viewing the sheet's printed back side.
   const cellPairForLiteOr3D = (row: number, col: number) => {
     if (isLite && showBack && step === 0) {
       const cols = plan.grid.columns;
@@ -330,6 +346,13 @@ export function SheetFoldStage({
     return pairAt(row, col);
   };
 
+  // In 3D mode, when resting at Flat Sheet (step 0) or Finished Folded Cover (step === maxStep),
+  // overlay a crisp native 2D surface with zero preserve-3d texture blur while keeping the 3D tree ready for transitions.
+  const settledCoverOverlay = !isLite && !isAnimating && !showBack && step === maxStep;
+  const settledFlatOverlay = !isLite && !isAnimating && !showBack && step === 0;
+  const coverPair = pairAt(cutNest ? 0 : plan.grid.rows - 1, rtl ? 0 : plan.grid.columns - 1);
+  const coverAspect = sheetAspect * (plan.grid.rows / Math.max(1, plan.grid.columns));
+
   const currentGuide = stepsInfo[step]?.guide ?? '';
 
   return (
@@ -337,7 +360,6 @@ export function SheetFoldStage({
       {/* Unified Top Control Bar */}
       <div className="flex w-full flex-col gap-2 rounded-xl border border-ink-200 bg-white px-3.5 py-2 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Left Group: Auto Play + Reset + Speed + 3D/Lite + Guided Stepper */}
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
@@ -359,7 +381,7 @@ export function SheetFoldStage({
               onClick={() => {
                 setPlaying(false);
                 setAutoAdvance(false);
-                setStep(0);
+                if (step > 0) applyStep(0);
               }}
               disabled={step === 0}
               title="Reset back to flat sheet"
@@ -440,7 +462,7 @@ export function SheetFoldStage({
                       setPlaying(false);
                       setAutoAdvance(false);
                       setShowBack(false);
-                      setStep(idx);
+                      if (idx !== step) applyStep(idx);
                     }}
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                       step === idx
@@ -466,7 +488,6 @@ export function SheetFoldStage({
             </div>
           </div>
 
-          {/* Right Group */}
           <div className="flex flex-wrap items-center gap-1.5">
             <IconButton
               label="Toggle page number badges"
@@ -481,6 +502,7 @@ export function SheetFoldStage({
               onClick={() => {
                 setPlaying(false);
                 setAutoAdvance(false);
+                triggerAnimationWindow();
                 setShowBack((v) => !v);
               }}
               disabled={step > 0}
@@ -527,15 +549,18 @@ export function SheetFoldStage({
       </div>
 
       {/* Full-Height Folding Stage */}
-      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 p-6">
+      <div
+        className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 p-6"
+        style={!isLite ? { perspective: '2200px' } : undefined}
+      >
+        {/* 3D / Lite Interactive Sheet */}
         <div
-          className="relative transition-transform"
+          className="relative z-10 transition-transform"
           style={{
             ...transitionStyle,
-            willChange: 'transform',
+            willChange: isAnimating ? 'transform' : 'auto',
             width: stageWidth,
             aspectRatio: String(sheetAspect),
-            perspective: isLite ? undefined : '2200px',
             transformStyle: isLite ? undefined : 'preserve-3d',
             transform: (() => {
               const flipY = !isLite && showBack && step === 0 ? 180 : 0;
@@ -568,7 +593,7 @@ export function SheetFoldStage({
                 className="relative h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
                   opacity: isLite && step >= 1 && !rtl ? 0 : 1,
@@ -588,7 +613,7 @@ export function SheetFoldStage({
                 className="relative h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
                   opacity: isLite && step >= 1 && rtl ? 0 : 1,
@@ -617,7 +642,7 @@ export function SheetFoldStage({
                 className="relative flex h-full w-1/2 flex-col transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
                   opacity: isLite && step >= 2 && !rtl ? 0 : 1,
@@ -635,7 +660,7 @@ export function SheetFoldStage({
                   className="relative h-1/2 w-full transition-transform"
                   style={{
                     ...transitionStyle,
-                    willChange: 'transform',
+                    willChange: isAnimating ? 'transform' : 'auto',
                     transformStyle: isLite ? undefined : 'preserve-3d',
                     transformOrigin: 'bottom center',
                     opacity: isLite && step >= 1 ? 0 : 1,
@@ -660,7 +685,7 @@ export function SheetFoldStage({
                 className="relative flex h-full w-1/2 flex-col transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
                   opacity: isLite && step >= 2 && rtl ? 0 : 1,
@@ -678,7 +703,7 @@ export function SheetFoldStage({
                   className="relative h-1/2 w-full transition-transform"
                   style={{
                     ...transitionStyle,
-                    willChange: 'transform',
+                    willChange: isAnimating ? 'transform' : 'auto',
                     transformStyle: isLite ? undefined : 'preserve-3d',
                     transformOrigin: 'bottom center',
                     opacity: isLite && step >= 1 ? 0 : 1,
@@ -715,7 +740,7 @@ export function SheetFoldStage({
                 className="relative flex h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'right center',
                   opacity: isLite && step >= 2 && !rtl ? 0 : 1,
@@ -735,7 +760,7 @@ export function SheetFoldStage({
                     className="relative flex h-full w-1/2 flex-col transition-transform"
                     style={{
                       ...transitionStyle,
-                      willChange: col === 1 ? 'transform' : undefined,
+                      willChange: isAnimating && col === 1 ? 'transform' : 'auto',
                       transformStyle: isLite ? undefined : 'preserve-3d',
                       transformOrigin: col === 1 ? 'left center' : undefined,
                       opacity: isLite && step >= 3 && col === 1 ? 0 : 1,
@@ -751,7 +776,7 @@ export function SheetFoldStage({
                       className="relative h-1/2 w-full transition-transform"
                       style={{
                         ...transitionStyle,
-                        willChange: 'transform',
+                        willChange: isAnimating ? 'transform' : 'auto',
                         transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'bottom center',
                         opacity: isLite && step >= 1 ? 0 : 1,
@@ -778,7 +803,7 @@ export function SheetFoldStage({
                 className="relative flex h-full w-1/2 transition-transform"
                 style={{
                   ...transitionStyle,
-                  willChange: 'transform',
+                  willChange: isAnimating ? 'transform' : 'auto',
                   transformStyle: isLite ? undefined : 'preserve-3d',
                   transformOrigin: 'left center',
                   opacity: isLite && step >= 2 && rtl ? 0 : 1,
@@ -798,7 +823,7 @@ export function SheetFoldStage({
                     className="relative flex h-full w-1/2 flex-col transition-transform"
                     style={{
                       ...transitionStyle,
-                      willChange: col === 2 ? 'transform' : undefined,
+                      willChange: isAnimating && col === 2 ? 'transform' : 'auto',
                       transformStyle: isLite ? undefined : 'preserve-3d',
                       transformOrigin: col === 2 ? 'right center' : undefined,
                       opacity: isLite && step >= 3 && col === 2 ? 0 : 1,
@@ -814,7 +839,7 @@ export function SheetFoldStage({
                       className="relative h-1/2 w-full transition-transform"
                       style={{
                         ...transitionStyle,
-                        willChange: 'transform',
+                        willChange: isAnimating ? 'transform' : 'auto',
                         transformStyle: isLite ? undefined : 'preserve-3d',
                         transformOrigin: 'bottom center',
                         opacity: isLite && step >= 1 ? 0 : 1,
@@ -859,7 +884,7 @@ export function SheetFoldStage({
                     className="relative flex w-full transition-transform"
                     style={{
                       ...transitionStyle,
-                      willChange: 'transform',
+                      willChange: isAnimating ? 'transform' : 'auto',
                       height: `${100 / plan.grid.rows}%`,
                       transformStyle: isLite ? undefined : 'preserve-3d',
                       opacity: isLite && step >= 2 && row > 0 ? 0 : 1,
@@ -919,6 +944,86 @@ export function SheetFoldStage({
             </div>
           )}
         </div>
+
+        {/* Razor-sharp 2D resting overlays in 3D mode (eliminates preserve-3d texture blur when stationary) */}
+        {settledFlatOverlay && (
+          <div
+            className="pointer-events-none absolute z-20 flex flex-col"
+            style={{ width: stageWidth, aspectRatio: String(sheetAspect) }}
+          >
+            {Array.from({ length: plan.grid.rows }, (_, row) => (
+              <div key={row} className="flex flex-1">
+                {Array.from({ length: plan.grid.columns }, (__, col) => {
+                  const placed = pairAt(row, col).front;
+                  return (
+                    <div key={col} className="relative flex-1 overflow-hidden border border-slate-300/80 bg-white">
+                      <BookPageGraphic
+                        url={pages.getPageUrl(placed?.sourcePage ?? null)}
+                        sourcePage={placed?.sourcePage ?? null}
+                        blank={!placed || placed.blank || placed.sourcePage === null}
+                        rotation={placed?.rotation ?? 0}
+                        crop={placed?.crop}
+                        label={placed?.label}
+                        showBadge={showLabels}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {pagesPerSide === 2 && (
+              <div className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 border-l-2 border-dashed border-sky-400/80" />
+            )}
+            {quarto && (
+              <>
+                <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-dashed border-amber-400/90" />
+                <div className="pointer-events-none absolute inset-y-0 left-1/2 border-l-2 border-dashed border-sky-400/90" />
+              </>
+            )}
+            {octavo && (
+              <>
+                <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-dashed border-amber-400/90" />
+                <div className="pointer-events-none absolute inset-y-0 left-1/2 border-l-2 border-dashed border-sky-400/90" />
+                <div className="pointer-events-none absolute inset-y-0 left-1/4 border-l border-dashed border-emerald-400/75" />
+                <div className="pointer-events-none absolute inset-y-0 left-3/4 border-l border-dashed border-emerald-400/75" />
+              </>
+            )}
+            {cutNest &&
+              Array.from({ length: plan.grid.rows }, (_, r) =>
+                r > 0 ? (
+                  <div
+                    key={r}
+                    className="pointer-events-none absolute inset-x-0 flex items-center justify-center border-t-2 border-dashed border-rose-500"
+                    style={{ top: `${(r * 100) / plan.grid.rows}%` }}
+                  >
+                    <span className="-mt-2.5 inline-flex items-center gap-1 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+                      <Scissors size={10} /> Cut here
+                    </span>
+                  </div>
+                ) : null,
+              )}
+          </div>
+        )}
+
+        {settledCoverOverlay && (
+          <div
+            className="pointer-events-none absolute z-20 overflow-hidden border border-slate-300/80 bg-white shadow-2xl"
+            style={{
+              width: `calc(${stageWidth} / ${Math.max(1, plan.grid.columns)})`,
+              aspectRatio: String(coverAspect),
+            }}
+          >
+            <BookPageGraphic
+              url={pages.getPageUrl(coverPair.front?.sourcePage ?? null)}
+              sourcePage={coverPair.front?.sourcePage ?? null}
+              blank={!coverPair.front || coverPair.front.blank || coverPair.front.sourcePage === null}
+              rotation={coverPair.front?.rotation ?? 0}
+              crop={coverPair.front?.crop}
+              label={coverPair.front?.label}
+              showBadge={showLabels}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

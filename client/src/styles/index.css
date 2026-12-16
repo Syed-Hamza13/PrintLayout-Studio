@@ -86,3 +86,33 @@
 .animate-gentle-wiggle {
   animation: gentle-wiggle 2.8s ease-in-out infinite;
 }
+
+@keyframes lite-turn-next {
+  from {
+    opacity: 0.35;
+    transform: translateX(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes lite-turn-prev {
+  from {
+    opacity: 0.35;
+    transform: translateX(-18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-lite-next {
+  animation: lite-turn-next 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-lite-prev {
+  animation: lite-turn-prev 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}

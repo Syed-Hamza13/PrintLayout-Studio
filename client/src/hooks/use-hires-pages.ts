@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { HIRES_MAX_SIDE, openPdf, renderThumbnail, type ThumbnailMap } from '../services/thumbnails';
 
-const MAX_HIRES_CACHE = 28;
+const MAX_HIRES_CACHE = 40;
+const DIRECT_HIRES_THRESHOLD = 1350;
 
 interface CachedHiResEntry {
   canvas: HTMLCanvasElement;
+  ownedCanvas: boolean;
   blobUrl: string | null;
 }
 
@@ -20,16 +22,17 @@ export interface UseHiResOptions {
   file: File | null;
   priorityPages: number[];
   enabled: boolean;
-  /** Only generate PNG blob URLs when HTML <img> views (like 3D Fold / FlipBook) need them. */
+  /** Pre-encode WebP/PNG blob URLs when <img> views (3D Fold & FlipBook) use them. */
   encodeUrls: boolean;
-  /** Pause background PDF rasterization while animations are actively moving so low-end CPUs stay at 60fps. */
+  /** Pause background work only while animations are actively moving so low-end CPUs stay smooth. */
   paused?: boolean;
   fallbackThumbs: ThumbnailMap;
 }
 
 /**
- * Shared LRU high-resolution PDF page renderer (2400px longest edge).
- * Powers crisp zoomed sheets in PreviewWorkspace AND sharp text in 3D Fold & FlipBook.
+ * Shared LRU high-resolution page controller (1600px longest edge).
+ * Reuses already-HD canvases from useThumbnails without double PDF rendering and
+ * encodes fast WebP blob URLs upfront so 3D Fold & FlipBook open ready to read.
  */
 export function useHiResPages({
   file,
@@ -49,19 +52,23 @@ export function useHiResPages({
   const pausedRef = useRef(paused);
   const encodeUrlsRef = useRef(encodeUrls);
   const enabledRef = useRef(enabled);
+  const thumbsRef = useRef(fallbackThumbs);
   const sessionRef = useRef(0);
   const fallbackCacheRef = useRef<WeakMap<HTMLCanvasElement, string>>(new WeakMap());
 
   pausedRef.current = paused;
   encodeUrlsRef.current = encodeUrls;
   enabledRef.current = enabled;
+  thumbsRef.current = fallbackThumbs;
 
   const disposeEntry = useCallback((entry: CachedHiResEntry) => {
     if (entry.blobUrl && entry.blobUrl.startsWith('blob:')) {
       URL.revokeObjectURL(entry.blobUrl);
     }
-    entry.canvas.width = 0;
-    entry.canvas.height = 0;
+    if (entry.ownedCanvas) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
   }, []);
 
   const touchAndSet = useCallback(
@@ -72,7 +79,6 @@ export function useHiResPages({
       }
       cache.set(pageNumber, entry);
 
-      // Evict oldest non-priority entries when exceeding LRU capacity so large PDFs stay safe on low-RAM PCs.
       if (cache.size > MAX_HIRES_CACHE) {
         for (const [key, old] of cache.entries()) {
           if (cache.size <= MAX_HIRES_CACHE) break;
@@ -80,8 +86,7 @@ export function useHiResPages({
           cache.delete(key);
           disposeEntry(old);
         }
-        // Fallback if protected set exceeded MAX_HIRES_CACHE.
-        while (cache.size > MAX_HIRES_CACHE + 6) {
+        while (cache.size > MAX_HIRES_CACHE + 8) {
           const oldestKey = cache.keys().next().value;
           if (oldestKey === undefined || oldestKey === pageNumber) break;
           const oldest = cache.get(oldestKey);
@@ -93,7 +98,6 @@ export function useHiResPages({
     [disposeEntry],
   );
 
-  // Reset entire cache when the uploaded file changes.
   useEffect(() => {
     sessionRef.current += 1;
     for (const entry of cacheRef.current.values()) {
@@ -124,7 +128,7 @@ export function useHiResPages({
   }, [disposeEntry, file]);
 
   const protectedSetRef = useRef<Set<number>>(new Set());
-  protectedSetRef.current = useMemo(() => new Set(priorityPages.slice(0, 18)), [priorityPages]);
+  protectedSetRef.current = useMemo(() => new Set(priorityPages.slice(0, 24)), [priorityPages]);
 
   const runQueue = useCallback(async () => {
     if (runningRef.current || !enabledRef.current || pausedRef.current || !file) return;
@@ -132,18 +136,6 @@ export function useHiResPages({
     const session = sessionRef.current;
 
     try {
-      if (!pdfRef.current) {
-        const opened = await openPdf(file);
-        if (session !== sessionRef.current) {
-          opened.destroy();
-          return;
-        }
-        pdfRef.current = opened;
-      }
-
-      const pdf = pdfRef.current;
-      if (!pdf) return;
-
       while (
         session === sessionRef.current &&
         enabledRef.current &&
@@ -151,30 +143,60 @@ export function useHiResPages({
         queueRef.current.length > 0
       ) {
         const next = queueRef.current.shift();
-        if (next === undefined || next < 1 || next > pdf.numPages) continue;
+        if (next === undefined || next < 1) continue;
 
         const existing = cacheRef.current.get(next);
         if (existing) {
           if (encodeUrlsRef.current && !existing.blobUrl) {
-            setLoadingCount((c) => c + 1);
             try {
-              const url = await canvasToBlobUrl(existing.canvas);
+              const url = await canvasToFastBlobUrl(existing.canvas);
               if (session === sessionRef.current && cacheRef.current.get(next) === existing) {
                 existing.blobUrl = url;
                 setVersion((v) => v + 1);
               } else if (url.startsWith('blob:')) {
                 URL.revokeObjectURL(url);
               }
-            } finally {
-              if (session === sessionRef.current) setLoadingCount((c) => Math.max(0, c - 1));
+            } catch {
+              // Keep thumbnail fallback.
             }
           }
-          await nextFrame();
           continue;
         }
 
+        // Fast path: reuse already-HD canvas rendered by useThumbnails without opening PDF twice.
+        const sharedThumb = thumbsRef.current.get(next);
+        if (sharedThumb && Math.max(sharedThumb.width, sharedThumb.height) >= DIRECT_HIRES_THRESHOLD) {
+          let blobUrl: string | null = null;
+          if (encodeUrlsRef.current) {
+            try {
+              blobUrl = await canvasToFastBlobUrl(sharedThumb);
+            } catch {
+              blobUrl = null;
+            }
+            if (session !== sessionRef.current) {
+              if (blobUrl?.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
+              break;
+            }
+          }
+          touchAndSet(next, { canvas: sharedThumb, ownedCanvas: false, blobUrl }, protectedSetRef.current);
+          setVersion((v) => v + 1);
+          continue;
+        }
+
+        // Large-PDF on-demand path (> 36 pages): render 1600px HD for visible sheet/spread.
         setLoadingCount((count) => count + 1);
         try {
+          if (!pdfRef.current) {
+            const opened = await openPdf(file);
+            if (session !== sessionRef.current) {
+              opened.destroy();
+              break;
+            }
+            pdfRef.current = opened;
+          }
+          const pdf = pdfRef.current;
+          if (!pdf || next > pdf.numPages) continue;
+
           const canvas = await renderThumbnail(pdf, next, HIRES_MAX_SIDE);
           if (session !== sessionRef.current) {
             canvas.width = 0;
@@ -183,7 +205,7 @@ export function useHiResPages({
           }
           let blobUrl: string | null = null;
           if (encodeUrlsRef.current) {
-            blobUrl = await canvasToBlobUrl(canvas);
+            blobUrl = await canvasToFastBlobUrl(canvas);
             if (session !== sessionRef.current) {
               if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
               canvas.width = 0;
@@ -191,15 +213,14 @@ export function useHiResPages({
               break;
             }
           }
-          touchAndSet(next, { canvas, blobUrl }, protectedSetRef.current);
+          touchAndSet(next, { canvas, ownedCanvas: true, blobUrl }, protectedSetRef.current);
           setVersion((v) => v + 1);
         } catch {
-          // Keep thumbnail fallback if a high-res page fails to rasterize.
+          // Keep thumbnail fallback if a page fails to rasterize.
         } finally {
           if (session === sessionRef.current) setLoadingCount((count) => Math.max(0, count - 1));
         }
 
-        // Yield cleanly to browser paint/compositor so animations and buttons stay responsive.
         await nextFrame();
       }
     } finally {
@@ -236,7 +257,7 @@ export function useHiResPages({
     if (!paused && queueRef.current.length > 0) {
       void runQueue();
     }
-  }, [enabled, encodeUrls, file, paused, priorityPages, runQueue]);
+  }, [enabled, encodeUrls, fallbackThumbs, file, paused, priorityPages, runQueue]);
 
   return useMemo(() => {
     void version;
@@ -254,7 +275,7 @@ export function useHiResPages({
         if (!thumb) return null;
         let cached = fallbackCacheRef.current.get(thumb);
         if (!cached) {
-          cached = thumb.toDataURL('image/png');
+          cached = thumb.toDataURL('image/webp', 0.94);
           fallbackCacheRef.current.set(thumb, cached);
         }
         return cached;
@@ -275,17 +296,20 @@ function nextFrame(): Promise<void> {
   });
 }
 
-function canvasToBlobUrl(canvas: HTMLCanvasElement): Promise<string> {
+function canvasToFastBlobUrl(canvas: HTMLCanvasElement): Promise<string> {
   return new Promise((resolve) => {
     canvas.toBlob(
       (blob) => {
         if (blob) {
           resolve(URL.createObjectURL(blob));
         } else {
-          resolve(canvas.toDataURL('image/png'));
+          canvas.toBlob((pngBlob) => {
+            resolve(pngBlob ? URL.createObjectURL(pngBlob) : canvas.toDataURL('image/png'));
+          }, 'image/png');
         }
       },
-      'image/png',
+      'image/webp',
+      0.94,
     );
   });
 }
