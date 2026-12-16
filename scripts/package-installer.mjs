@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const appVersion = String(pkg.version || '0.1.0').replace(/[^0-9.]/g, '') || '0.1.0';
+const appVersion = String(pkg.version || '1.0.0').replace(/[^0-9.]/g, '') || '1.0.0';
 const portableExe = join(root, 'dist', 'PrintLayout-Studio-Portable', 'PrintLayout-Studio.exe');
 
 const INNO_CANDIDATES = [
@@ -39,7 +39,7 @@ const iscc = findIscc();
 if (!iscc) {
   console.error('[installer] Inno Setup 6 (ISCC.exe) is not installed on this machine.');
   console.error('Install it with: winget install JRSoftware.InnoSetup');
-  console.error('Or push a version tag (e.g. v0.1.0) so GitHub Actions builds PrintLayout-Studio-Setup.exe automatically.');
+  console.error('Or push a version tag (e.g. v1.0.0) so GitHub Actions builds PrintLayout-Studio-Setup.exe automatically.');
   process.exit(1);
 }
 
