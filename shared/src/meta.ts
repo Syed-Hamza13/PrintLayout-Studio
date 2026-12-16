@@ -3,7 +3,7 @@
  * Keep `APP_VERSION` in sync with the version fields in package.json.
  */
 export const APP_NAME = 'PrintLayout Studio';
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '1.0.0';
 export const APP_TAGLINE = 'Local PDF N-up and booklet imposition for everyday printing';
 export const APP_DESCRIPTION =
   'PrintLayout Studio is a free-to-use, open-source (MIT-licensed), locally hosted web application for arranging ' +

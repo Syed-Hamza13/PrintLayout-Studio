@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const appVersion = String(pkg.version || '0.1.0').replace(/[^0-9.]/g, '') || '0.1.0';
+const appVersion = String(pkg.version || '1.0.0').replace(/[^0-9.]/g, '') || '1.0.0';
 const assemblyVersion = `${appVersion.split('.').slice(0, 3).join('.')}.0`;
 
 const distDir = join(root, 'dist');

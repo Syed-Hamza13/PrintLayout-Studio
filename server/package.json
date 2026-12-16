@@ -1,6 +1,6 @@
 {
   "name": "@printlayout/server",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Local Express API for PrintLayout Studio: PDF inspection and print-ready export.",

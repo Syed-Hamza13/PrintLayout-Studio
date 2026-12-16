@@ -1,6 +1,6 @@
 {
   "name": "printlayout-studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "PrintLayout Studio - a locally hosted PDF N-up and booklet imposition tool. Open source under the MIT License.",

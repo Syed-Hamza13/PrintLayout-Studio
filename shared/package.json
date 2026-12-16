@@ -1,6 +1,6 @@
 {
   "name": "@printlayout/shared",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Pure, dependency-free PDF imposition engine shared by the PrintLayout Studio client and server.",

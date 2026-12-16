@@ -11,9 +11,11 @@ export a print-ready PDF that keeps the original vector content.
 - **Local only:** the server binds to `127.0.0.1`, there is no account, no database and no cloud. Your PDFs never leave the machine.
 - **Author:** [Syed Hamza](https://github.com/Syed-Hamza13) — [@Syed-Hamza13 on GitHub](https://github.com/Syed-Hamza13).
 - **Repository:** <https://github.com/Syed-Hamza13/PrintLayout-Studio> · [Issues](https://github.com/Syed-Hamza13/PrintLayout-Studio/issues) · [Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases)
-- **Version:** 0.1.0
+- **Version:** 1.0.0
 
-> **Windows users (No Node.js required):** Download **`PrintLayout-Studio-Setup.exe`** (installer with Desktop shortcut) or **`PrintLayout-Studio-Portable.zip`** from the [Latest Release](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) — your browser opens automatically!
+> **Windows users (No Node.js required):** Download from the [Latest Release (v1.0.0)](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest):
+> - **Windows Setup Installer:** [PrintLayout-Studio-Setup.exe](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest/download/PrintLayout-Studio-Setup.exe) (Desktop & Start Menu shortcuts)
+> - **Windows Portable Folder:** [PrintLayout-Studio-Portable.zip](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest/download/PrintLayout-Studio-Portable.zip) (extract & run `PrintLayout-Studio.exe` anywhere)
 
 ---
 
@@ -83,6 +85,13 @@ export a print-ready PDF that keeps the original vector content.
 ---
 
 ## Quick start
+
+### Option A — Windows Setup Installer & Portable Folder (Easiest, No Node.js Needed)
+
+1. **Windows Setup Installer (Recommended):** Download [**PrintLayout-Studio-Setup.exe**](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest/download/PrintLayout-Studio-Setup.exe) from [GitHub Releases](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest) and run it — installs cleanly with Desktop & Start Menu shortcuts.
+2. **Windows Portable Folder:** Download [**PrintLayout-Studio-Portable.zip**](https://github.com/Syed-Hamza13/PrintLayout-Studio/releases/latest/download/PrintLayout-Studio-Portable.zip), extract anywhere (PC or USB), and double-click `PrintLayout-Studio.exe`.
+
+### Option B — Run from Source Code (Windows, macOS, Linux)
 
 ```bash
 # 1. install dependencies for all three workspaces
@@ -492,8 +501,8 @@ Stated honestly so you are not surprised:
   reliably, so the exporter drops the crop, fits the whole page instead, and adds an info warning naming
   the page.
 - **`fill` scaling falls back to `fit`** when the page cannot be cropped, rather than silently cutting content.
-- **PDF.js thumbnails are rasterised at up to 460 px on the long edge** purely for the preview; the export
-  never rasterises, so a preview can look softer than the printed result.
+- **PDF.js previews are rasterised in HD (up to 1600 px on the long edge upfront for PDFs up to 36 pages, or fast 680 px base + 1600 px on-demand for larger PDFs)** with progressive Canvas mipmaps purely for the preview; the export
+  never rasterises, so the output preserves 100% vector quality.
 - **Encrypted PDFs are rejected** with a plain-language message rather than attempted.
 - **Vector text is preserved but fonts are not embedded by this tool** — they are copied with the page.
   A PDF that relies on non-embedded fonts may render differently on the printer.
