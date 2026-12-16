@@ -7,29 +7,48 @@ import {
   type ImpositionPlan,
   type LayoutConfig,
 } from '@printlayout/shared';
-import { useHiResPages } from '../../hooks/use-hires-pages';
-import type { ThumbnailMap } from '../../services/thumbnails';
+import type { HiResPageController } from '../../hooks/use-hires-pages';
 import { Badge, IconButton } from '../common/ui';
 import { FlipBookViewer } from './FlipBookViewer';
-import { SheetFoldStage, type FoldSpeed } from './SheetFoldStage';
+import { SheetFoldStage, type FoldMotionMode, type FoldSpeed } from './SheetFoldStage';
 
 type PreviewPhase = 'folding' | 'flipbook';
+
+const MOTION_STORAGE_KEY = 'printlayout.fold.motion.v1';
+
+function readStoredMotionMode(): FoldMotionMode {
+  try {
+    const raw = window.localStorage.getItem(MOTION_STORAGE_KEY);
+    return raw === 'lite' ? 'lite' : '3d';
+  } catch {
+    return '3d';
+  }
+}
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  file: File | null;
   plan: ImpositionPlan;
   config: LayoutConfig;
-  thumbs: ThumbnailMap;
+  hiRes: HiResPageController;
+  onPriorityPagesChange?: (pages: number[]) => void;
+  onAnimatingChange?: (animating: boolean) => void;
 }
 
 /**
  * Near-fullscreen interactive Booklet Preview:
- * Opens directly into the 3D sheet folding animation and seamlessly transitions into the
- * high-resolution 3D page-flipping book reader once the fold completes.
+ * Mounts one active GPU stage at a time (3D/Lite Folding OR FlipBook) and shares the
+ * app-wide 2400px hi-res page cache so text stays crisp at every zoom level.
  */
-export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs }: Props) {
+export function BookletPreviewModal({
+  open,
+  onClose,
+  plan,
+  config,
+  hiRes,
+  onPriorityPagesChange,
+  onAnimatingChange,
+}: Props) {
   const [phase, setPhase] = useState<PreviewPhase>('folding');
   const [sheetIndex, setSheetIndex] = useState(0);
   const [activeLeaf, setActiveLeaf] = useState(0);
@@ -37,6 +56,16 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
   const [foldSeed, setFoldSeed] = useState(0);
   const [foldAutoStart, setFoldAutoStart] = useState(true);
   const [foldSpeed, setFoldSpeed] = useState<FoldSpeed>('normal');
+  const [motionMode, setMotionMode] = useState<FoldMotionMode>(readStoredMotionMode);
+
+  const handleMotionModeChange = useCallback((mode: FoldMotionMode) => {
+    setMotionMode(mode);
+    try {
+      window.localStorage.setItem(MOTION_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage failures.
+    }
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -46,8 +75,10 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
       setFoldAutoStart(true);
       setFoldSeed((n) => n + 1);
       setFlipSeed((n) => n + 1);
+    } else {
+      onAnimatingChange?.(false);
     }
-  }, [open]);
+  }, [onAnimatingChange, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +91,7 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
 
   const leaves = useMemo(() => buildFoldedBookLeaves(plan, config), [plan, config]);
 
-  // Prioritize hi-res rendering for the currently folding sheet / open spread + immediate neighbours.
+  // Prioritize hi-res rendering for the currently folding sheet or open spread + neighbours.
   const priorityPages = useMemo(() => {
     if (!open) return [];
     const wanted: number[] = [];
@@ -86,7 +117,10 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
     return wanted;
   }, [open, phase, plan, sheetIndex, activeLeaf, leaves]);
 
-  const hiRes = useHiResPages(file, priorityPages, open, thumbs);
+  useEffect(() => {
+    if (!open) return;
+    onPriorityPagesChange?.(priorityPages);
+  }, [onPriorityPagesChange, open, priorityPages]);
 
   const handleCompleteToBook = useCallback(
     (foldedSheetIdx: number) => {
@@ -101,7 +135,6 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
 
   const handleReplayFold = useCallback((targetSheetIdx: number) => {
     setSheetIndex(targetSheetIdx);
-    // Start replay paused at Flat Sheet so the user can step through one fold at a time or hit Auto Play.
     setFoldAutoStart(false);
     setFoldSeed((n) => n + 1);
     setPhase('folding');
@@ -119,7 +152,7 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/75 p-1.5 backdrop-blur-sm sm:p-2.5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-1.5 sm:p-2.5"
       onMouseDown={onClose}
     >
       <div
@@ -142,7 +175,7 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
             {hiRes.loadingCount > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-700">
                 <LoaderCircle size={12} className="animate-spin" />
-                Sharpening pages…
+                Sharpening HD pages…
               </span>
             )}
           </div>
@@ -160,30 +193,9 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
           </div>
         </div>
 
-        {/* Seamless Stage: both views stay mounted in the same frame so the fold dissolves smoothly into the book */}
+        {/* Single-Stage Mount: avoids double 3D GPU trees for crispness & low-end smoothness */}
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          <div
-            className={`absolute inset-0 transition-opacity duration-500 ease-out ${
-              phase === 'flipbook' ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-            }`}
-          >
-            <FlipBookViewer
-              key={`flip-${flipSeed}-${plan.sheets.length}`}
-              leaves={leaves}
-              binding={config.booklet.binding}
-              pages={hiRes}
-              initialLeaf={activeLeaf}
-              onActiveLeafChange={setActiveLeaf}
-              onReplayFold={handleReplayFold}
-              active={phase === 'flipbook'}
-            />
-          </div>
-
-          <div
-            className={`absolute inset-0 transition-opacity duration-500 ease-out ${
-              phase === 'folding' ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-            }`}
-          >
+          {phase === 'folding' ? (
             <SheetFoldStage
               key={`fold-${foldSeed}`}
               plan={plan}
@@ -194,11 +206,28 @@ export function BookletPreviewModal({ open, onClose, file, plan, config, thumbs 
               onCompleteToBook={handleCompleteToBook}
               autoStart={foldAutoStart}
               autoAdvanceToBook={foldAutoStart}
-              active={phase === 'folding'}
+              active
               speed={foldSpeed}
               onSpeedChange={setFoldSpeed}
+              motionMode={motionMode}
+              onMotionModeChange={handleMotionModeChange}
+              onAnimatingChange={onAnimatingChange}
             />
-          </div>
+          ) : (
+            <FlipBookViewer
+              key={`flip-${flipSeed}-${plan.sheets.length}`}
+              leaves={leaves}
+              binding={config.booklet.binding}
+              pages={hiRes}
+              initialLeaf={activeLeaf}
+              onActiveLeafChange={setActiveLeaf}
+              onReplayFold={handleReplayFold}
+              active
+              motionMode={motionMode}
+              onMotionModeChange={handleMotionModeChange}
+              onAnimatingChange={onAnimatingChange}
+            />
+          )}
         </div>
       </div>
     </div>

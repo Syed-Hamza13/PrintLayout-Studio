@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, BookOpen, CircleAlert, FileText, Layers, LoaderCircle, X } from 'lucide-react';
 import { formatSize, type DocumentInfo, type ImpositionPlan, type LayoutConfig, type SheetSide } from '@printlayout/shared';
 import type { ThumbnailController } from '../../hooks/use-thumbnails';
+import type { HiResPageController } from '../../hooks/use-hires-pages';
 import type { PlanResult } from '../../hooks/use-plan';
 import type { GuideOptions } from '../../services/sheet-renderer';
 import { Badge, Button, IconButton } from '../common/ui';
@@ -15,11 +16,22 @@ interface Props {
   config: LayoutConfig;
   document: DocumentInfo | null;
   thumbnails: ThumbnailController;
+  hiRes?: HiResPageController;
   planResult: PlanResult;
+  onSheetIndexChange?: (index: number) => void;
   onOpenBookPreview?: () => void;
 }
 
-export function PreviewWorkspace({ plan, config, document, thumbnails, planResult, onOpenBookPreview }: Props) {
+export function PreviewWorkspace({
+  plan,
+  config,
+  document,
+  thumbnails,
+  hiRes,
+  planResult,
+  onSheetIndexChange,
+  onOpenBookPreview,
+}: Props) {
   const [sheetIndex, setSheetIndex] = useState(0);
   const [side, setSide] = useState<SheetSide>('front');
   const [zoom, setZoom] = useState(1);
@@ -55,6 +67,10 @@ export function PreviewWorkspace({ plan, config, document, thumbnails, planResul
 
   const totalSheets = plan?.sheets.length ?? 0;
   const current = Math.min(sheetIndex, Math.max(0, totalSheets - 1));
+
+  useEffect(() => {
+    onSheetIndexChange?.(current);
+  }, [current, onSheetIndexChange]);
   const sheet = plan?.sheets[current];
   const hasBack = Boolean(sheet?.back);
 
@@ -150,6 +166,7 @@ export function PreviewWorkspace({ plan, config, document, thumbnails, planResul
           side={activeSide}
           config={config}
           thumbs={thumbnails.thumbs}
+          getHiResCanvas={hiRes?.getCanvas}
           guides={guides}
           zoom={zoom}
         />

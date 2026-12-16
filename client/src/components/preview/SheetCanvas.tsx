@@ -8,6 +8,7 @@ interface Props {
   side: SidePlan;
   config: LayoutConfig;
   thumbs: ThumbnailMap;
+  getHiResCanvas?: (pageNumber: number | null) => HTMLCanvasElement | null;
   guides: GuideOptions;
   /** 1 means the sheet exactly fills the available box. */
   zoom: number;
@@ -16,7 +17,7 @@ interface Props {
 
 const PADDING = 28;
 
-export function SheetCanvas({ plan, side, config, thumbs, guides, zoom, onFitChange }: Props) {
+export function SheetCanvas({ plan, side, config, thumbs, getHiResCanvas, guides, zoom, onFitChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [available, setAvailable] = useState({ width: 0, height: 0 });
@@ -50,10 +51,11 @@ export function SheetCanvas({ plan, side, config, thumbs, guides, zoom, onFitCha
       config,
       pxPerPt: fitScale * zoom,
       thumbs,
+      getHiResCanvas,
       guides,
     });
     onFitChange?.(fitScale * zoom);
-  }, [canvas, config, fitScale, guides, onFitChange, plan, side, thumbs, zoom]);
+  }, [canvas, config, fitScale, getHiResCanvas, guides, onFitChange, plan, side, thumbs, zoom]);
 
   return (
     <div ref={box} className="scroll-thin flex h-full w-full items-center justify-center overflow-auto bg-ink-100/70 p-3">

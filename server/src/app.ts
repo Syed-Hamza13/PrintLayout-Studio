@@ -34,8 +34,19 @@ export function createApp(): Express {
     app.use(express.static(ENV.clientPublic, { maxAge: 0 }));
   }
   if (existsSync(ENV.clientDist)) {
-    app.use(express.static(ENV.clientDist, { index: 'index.html', maxAge: '1h' }));
+    app.use(
+      express.static(ENV.clientDist, {
+        index: 'index.html',
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get(/^(?!\/api).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(`${ENV.clientDist}/index.html`);
     });
   }

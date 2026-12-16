@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { LayoutTemplate } from '@printlayout/shared';
 import { useConfig } from './hooks/use-config';
 import { useDocument } from './hooks/use-document';
+import { useHiResPages } from './hooks/use-hires-pages';
 import { usePlan } from './hooks/use-plan';
 import { useTemplates } from './hooks/use-templates';
 import { useThumbnails } from './hooks/use-thumbnails';
@@ -28,6 +29,35 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bookPreviewOpen, setBookPreviewOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
+  const [visibleSheetIndex, setVisibleSheetIndex] = useState(0);
+  const [modalPriorityPages, setModalPriorityPages] = useState<number[]>([]);
+  const [modalAnimating, setModalAnimating] = useState(false);
+
+  const sheetPriorityPages = useMemo(() => {
+    const plan = planResult.plan;
+    if (!plan || plan.sheets.length === 0) return [];
+    const wanted: number[] = [];
+    const currentIdx = Math.min(visibleSheetIndex, plan.sheets.length - 1);
+    const orderedIndexes = [currentIdx, currentIdx + 1, currentIdx - 1].filter(
+      (idx, pos, arr) => idx >= 0 && idx < plan.sheets.length && arr.indexOf(idx) === pos,
+    );
+    for (const idx of orderedIndexes) {
+      const sheet = plan.sheets[idx];
+      if (!sheet) continue;
+      for (const p of sheet.front.pages) if (p.sourcePage) wanted.push(p.sourcePage);
+      for (const p of sheet.back?.pages ?? []) if (p.sourcePage) wanted.push(p.sourcePage);
+    }
+    return wanted;
+  }, [planResult.plan, visibleSheetIndex]);
+
+  const hiRes = useHiResPages({
+    file: docs.document?.file ?? null,
+    priorityPages: bookPreviewOpen && modalPriorityPages.length > 0 ? modalPriorityPages : sheetPriorityPages,
+    enabled: Boolean(docs.document?.file && planResult.plan),
+    encodeUrls: bookPreviewOpen,
+    paused: bookPreviewOpen ? modalAnimating : false,
+    fallbackThumbs: thumbnails.thumbs,
+  });
 
   const { config } = controls;
   const layoutLabel = planResult.plan ? describeConfig(config) : null;
@@ -124,7 +154,9 @@ export default function App() {
               config={config}
               document={info}
               thumbnails={thumbnails}
+              hiRes={hiRes}
               planResult={planResult}
+              onSheetIndexChange={setVisibleSheetIndex}
               onOpenBookPreview={() => setBookPreviewOpen(true)}
             />
           ) : (
@@ -184,10 +216,11 @@ export default function App() {
         <BookletPreviewModal
           open={bookPreviewOpen}
           onClose={() => setBookPreviewOpen(false)}
-          file={docs.document?.file ?? null}
           plan={planResult.plan}
           config={config}
-          thumbs={thumbnails.thumbs}
+          hiRes={hiRes}
+          onPriorityPagesChange={setModalPriorityPages}
+          onAnimatingChange={setModalAnimating}
         />
       )}
     </div>
