@@ -31,6 +31,7 @@ export function ScalingPanel({ config, setScaling, setRotation, selectedPages }:
 
       {config.scaling.mode === 'custom' && (
         <NumberField
+          fieldId="scaling.customPercent"
           label="Scale"
           value={config.scaling.customPercent}
           min={5}

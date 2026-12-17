@@ -63,7 +63,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
 
   return (
     <div className="space-y-2.5">
-      <SettingsSection title="Templates" summary={templatesSummary} icon={<Bookmark size={16} />} defaultOpen>
+      <SettingsSection sectionId="templates" title="Templates" summary={templatesSummary} icon={<Bookmark size={16} />} defaultOpen>
         <TemplatesPanel config={config} templatesCtrl={templatesCtrl} onApply={onApplyTemplate} />
       </SettingsSection>
 
@@ -77,7 +77,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
         className="rounded-xl border border-ink-200 bg-white p-1 shadow-sm"
       />
 
-      <SettingsSection title="Layout" summary={modeSummary} icon={<Layers size={16} />} defaultOpen>
+      <SettingsSection sectionId="layout" title="Layout" summary={modeSummary} icon={<Layers size={16} />} defaultOpen>
         {config.mode === 'nup' ? (
           <NupPanel config={config} setNup={controls.setNup} />
         ) : (
@@ -108,11 +108,12 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
         </div>
       </SettingsSection>
 
-      <SettingsSection title="Sheet size" summary={sheetSummary} icon={<Ruler size={16} />} defaultOpen>
+      <SettingsSection sectionId="sheet" title="Sheet size" summary={sheetSummary} icon={<Ruler size={16} />} defaultOpen>
         <SheetPanel config={config} setSheet={controls.setSheet} setUnit={controls.setUnit} />
       </SettingsSection>
 
       <SettingsSection
+        sectionId="pages"
         title="Pages to print"
         summary={plan ? `${plan.requestedSourcePages.length} of ${pageCount} selected` : 'Waiting for a PDF'}
         icon={<BookOpenText size={16} />}
@@ -121,6 +122,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
       </SettingsSection>
 
       <SettingsSection
+        sectionId="spacing"
         title="Margins, gutters and alignment"
         summary={`${config.spacing.marginTop}/${config.spacing.marginRight}/${config.spacing.marginBottom}/${config.spacing.marginLeft} ${config.unit} margins`}
         icon={<Crop size={16} />}
@@ -128,7 +130,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
         <SpacingPanel config={config} setSpacing={controls.setSpacing} setAlignment={controls.setAlignment} />
       </SettingsSection>
 
-      <SettingsSection title="Scaling and rotation" summary={config.scaling.mode} icon={<Rotate3d size={16} />}>
+      <SettingsSection sectionId="scaling" title="Scaling and rotation" summary={config.scaling.mode} icon={<Rotate3d size={16} />}>
         <ScalingPanel
           config={config}
           setScaling={controls.setScaling}
@@ -138,6 +140,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
       </SettingsSection>
 
       <SettingsSection
+        sectionId="duplex"
         title="Double-sided printing"
         summary={
           config.mode === 'booklet'
@@ -156,6 +159,7 @@ export function SettingsSidebar({ controls, templatesCtrl, onApplyTemplate, plan
       </SettingsSection>
 
       <SettingsSection
+        sectionId="marks"
         title="Printing marks"
         summary={marksOn === 0 ? 'none enabled' : `${marksOn} enabled`}
         icon={<ScanText size={16} />}

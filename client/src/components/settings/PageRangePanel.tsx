@@ -42,6 +42,7 @@ export function PageRangePanel({ config, pageCount, setPageSelection }: Props) {
 
       {strategy === 'custom' && (
         <TextField
+          fieldId="pageSelection.range"
           label="Page range"
           value={range}
           placeholder="for example 1-10, 15, 22-26"

@@ -67,18 +67,20 @@ export function SheetPanel({ config, setSheet, setUnit }: Props) {
       {isCustom && (
         <div className="grid grid-cols-2 gap-2.5">
           <NumberField
+            fieldId="sheet.customWidth"
             label="Sheet width"
             value={config.sheet.customWidth ?? 0}
-            min={1}
-            step={config.unit === 'in' ? 0.25 : 1}
+            min={config.unit === 'in' ? 0.25 : config.unit === 'cm' ? 1 : 10}
+            step={config.unit === 'in' ? 0.25 : config.unit === 'cm' ? 0.5 : 1}
             suffix={config.unit}
             onChange={(customWidth) => setSheet({ customWidth })}
           />
           <NumberField
+            fieldId="sheet.customHeight"
             label="Sheet height"
             value={config.sheet.customHeight ?? 0}
-            min={1}
-            step={config.unit === 'in' ? 0.25 : 1}
+            min={config.unit === 'in' ? 0.25 : config.unit === 'cm' ? 1 : 10}
+            step={config.unit === 'in' ? 0.25 : config.unit === 'cm' ? 0.5 : 1}
             suffix={config.unit}
             onChange={(customHeight) => setSheet({ customHeight })}
           />

@@ -19,7 +19,11 @@ const MARK_TOGGLES: { key: keyof MarksConfig; label: string; hint: string }[] = 
 
 export function MarksPanel({ config, setMarks, setBleed }: Props) {
   const marks = config.marks;
-  const step = config.unit === 'in' ? 0.02 : 0.5;
+  const unit = config.unit;
+  const step = unit === 'in' ? 0.02 : unit === 'cm' ? 0.05 : unit === 'pt' ? 1 : 0.5;
+  const sizeMin = unit === 'in' ? 0.02 : unit === 'cm' ? 0.05 : unit === 'pt' ? 1 : 0.5;
+  const thicknessMin = unit === 'in' ? 0.001 : unit === 'cm' ? 0.005 : unit === 'pt' ? 0.1 : 0.05;
+  const thicknessStep = unit === 'in' ? 0.005 : unit === 'cm' ? 0.01 : unit === 'pt' ? 0.25 : 0.05;
 
   return (
     <div className="space-y-3.5">
@@ -36,15 +40,16 @@ export function MarksPanel({ config, setMarks, setBleed }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        <NumberField label="Mark size" value={marks.size} min={0.5} step={step} suffix={config.unit} onChange={(size) => setMarks({ size })} />
-        <NumberField label="Mark offset" value={marks.offset} min={0} step={step} suffix={config.unit} onChange={(offset) => setMarks({ offset })} />
-        <NumberField label="Line thickness" value={marks.thickness} min={0.1} step={step} suffix={config.unit} onChange={(thickness) => setMarks({ thickness })} />
+        <NumberField fieldId="marks.size" label="Mark size" value={marks.size} min={sizeMin} step={step} suffix={unit} onChange={(size) => setMarks({ size })} />
+        <NumberField fieldId="marks.offset" label="Mark offset" value={marks.offset} min={0} step={step} suffix={unit} onChange={(offset) => setMarks({ offset })} />
+        <NumberField fieldId="marks.thickness" label="Line thickness" value={marks.thickness} min={thicknessMin} step={thicknessStep} suffix={unit} onChange={(thickness) => setMarks({ thickness })} />
         <NumberField
+          fieldId="bleed"
           label="Bleed"
           value={config.bleed}
           min={0}
           step={step}
-          suffix={config.unit}
+          suffix={unit}
           onChange={setBleed}
           hint="How far content runs past the trim line."
         />

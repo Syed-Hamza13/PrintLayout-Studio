@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { UNITS } from '@printlayout/shared';
+import { UNITS, fromPoints, toPoints, type Unit } from '@printlayout/shared';
 
 const unit = z.enum(UNITS as [string, ...string[]]);
-const length = z.number().finite().min(0).max(2000);
-const positiveLength = z.number().finite().min(0.1).max(4000);
+const length = z.number().finite().min(0).max(20000);
+const positiveLength = z.number().finite().min(0.01).max(20000);
 
 export const sheetSelectionSchema = z.object({
   presetId: z.string().min(1).max(40),
@@ -81,7 +81,8 @@ export const layoutConfigSchema = z.object({
     pageLabels: z.boolean(),
     size: length,
     offset: length,
-    thickness: z.number().min(0.05).max(20),
+    // Validated in physical PostScript points below so inches/cm conversions stay valid.
+    thickness: z.number().finite().min(0.0005).max(500),
     color: z.string().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/),
   }),
   bleed: length,
@@ -89,6 +90,40 @@ export const layoutConfigSchema = z.object({
     strategy: z.enum(['all', 'odd', 'even', 'custom']),
     range: z.string().max(4000),
   }),
+}).superRefine((cfg, ctx) => {
+  const activeUnit = cfg.unit as Unit;
+  const decimals = activeUnit === 'in' ? 4 : activeUnit === 'cm' ? 3 : 2;
+  const fmtPt = (pts: number) => `${Number(fromPoints(pts, activeUnit).toFixed(decimals))} ${activeUnit}`;
+
+  const thicknessPt = toPoints(cfg.marks.thickness, activeUnit);
+  if (thicknessPt < 0.05) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['marks', 'thickness'],
+      message: `Number must be at least ${fmtPt(0.05)} (0.05 pt).`,
+    });
+  } else if (thicknessPt > 72) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['marks', 'thickness'],
+      message: `Number must be at most ${fmtPt(72)} (1 in).`,
+    });
+  }
+
+  if (cfg.sheet.presetId === 'custom') {
+    for (const [key, val] of [
+      ['customWidth', cfg.sheet.customWidth],
+      ['customHeight', cfg.sheet.customHeight],
+    ] as const) {
+      if (val === undefined || toPoints(val, activeUnit) < 18) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['sheet', key],
+          message: `Must be at least ${fmtPt(18)}.`,
+        });
+      }
+    }
+  }
 });
 
 export const uploadMetaSchema = z.object({

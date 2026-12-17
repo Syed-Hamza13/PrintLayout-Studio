@@ -185,6 +185,7 @@ export function PreviewWorkspace({
                 <WarningsList
                   warnings={plan.warnings}
                   extra={thumbnails.error ? [{ level: 'warning', message: thumbnails.error }] : []}
+                  onAfterNavigate={() => setNoticesOpen(false)}
                 />
               </div>
             )}

@@ -17,6 +17,7 @@ import { ExportPanel } from './components/export/ExportPanel';
 import { AboutDialog } from './components/about/AboutDialog';
 import { WarningsList } from './components/preview/WarningsList';
 import { Button, IconButton, Panel } from './components/common/ui';
+import { applySettingFocus, subscribeFocusSetting } from './utils/focus-setting';
 
 export default function App() {
   const controls = useConfig();
@@ -65,6 +66,13 @@ export default function App() {
   useEffect(() => {
     if (info && !docs.uploading) setReplacing(false);
   }, [docs.uploading, info]);
+
+  useEffect(() => {
+    return subscribeFocusSetting((target) => {
+      if (window.innerWidth < 1024) setSettingsOpen(true);
+      applySettingFocus(target);
+    });
+  }, []);
 
   const previewNote = useMemo(() => {
     if (thumbnails.status === 'loading') {

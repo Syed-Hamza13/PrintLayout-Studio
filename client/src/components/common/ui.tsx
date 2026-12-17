@@ -153,6 +153,7 @@ export function NumberField({
   suffix,
   hint,
   disabled,
+  fieldId,
   className,
 }: {
   label: string;
@@ -164,6 +165,7 @@ export function NumberField({
   suffix?: string;
   hint?: string;
   disabled?: boolean;
+  fieldId?: string;
   className?: string;
 }) {
   const id = useId();
@@ -173,6 +175,7 @@ export function NumberField({
         <input
           id={id}
           type="number"
+          data-setting-field={fieldId}
           className={cn('input-base', suffix && 'pr-10')}
           value={Number.isFinite(value) ? value : ''}
           min={min}
@@ -201,6 +204,7 @@ export function TextField({
   placeholder,
   hint,
   error,
+  fieldId,
   className,
 }: {
   label: string;
@@ -209,6 +213,7 @@ export function TextField({
   placeholder?: string;
   hint?: string;
   error?: string | null;
+  fieldId?: string;
   className?: string;
 }) {
   const id = useId();
@@ -217,6 +222,7 @@ export function TextField({
       <input
         id={id}
         type="text"
+        data-setting-field={fieldId}
         className={cn('input-base', error && 'border-red-300 focus:border-red-500 focus:ring-red-100')}
         value={value}
         placeholder={placeholder}
@@ -234,6 +240,7 @@ export function SelectField<T extends string>({
   options,
   onChange,
   hint,
+  fieldId,
   className,
 }: {
   label: string;
@@ -241,6 +248,7 @@ export function SelectField<T extends string>({
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   hint?: string;
+  fieldId?: string;
   className?: string;
 }) {
   const id = useId();
@@ -248,6 +256,7 @@ export function SelectField<T extends string>({
     <Field label={label} hint={hint} htmlFor={id} className={className}>
       <select
         id={id}
+        data-setting-field={fieldId}
         className="input-base"
         value={value}
         onChange={(event) => onChange(event.target.value as T)}

@@ -9,10 +9,10 @@ import {
   type LayoutConfig,
   type LayoutTemplate,
 } from '@printlayout/shared';
-import { downloadExport, requestExport, type ExportResponse } from '../../services/api';
+import { ApiError, downloadExport, requestExport, type ExportResponse } from '../../services/api';
 import type { TemplatesController } from '../../hooks/use-templates';
 import { Badge, Button, Field, Hint, Segmented, Spinner } from '../common/ui';
-import { WarningsList } from '../preview/WarningsList';
+import { WarningsList, type WarningNotice } from '../preview/WarningsList';
 
 interface Props {
   documentId: string;
@@ -44,7 +44,7 @@ export function ExportPanel({
 }: Props) {
   const [scope, setScope] = useState<ScopeChoice>('combined');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<WarningNotice | null>(null);
   const [results, setResults] = useState<ExportResponse[]>([]);
   const [fileName, setFileName] = useState(defaultName(sourceFileName, config, 'combined'));
 
@@ -71,7 +71,14 @@ export function ExportPanel({
         setResults([await requestExport({ documentId, config, scope, fileName })]);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The export failed for an unknown reason.');
+      if (cause instanceof ApiError) {
+        setError({ level: 'warning', message: cause.message, field: cause.field });
+      } else {
+        setError({
+          level: 'warning',
+          message: cause instanceof Error ? cause.message : 'The export failed for an unknown reason.',
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -82,7 +89,10 @@ export function ExportPanel({
     try {
       await downloadExport(job.downloadUrl, job.fileName);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The download failed.');
+      setError({
+        level: 'warning',
+        message: cause instanceof Error ? cause.message : 'The download failed.',
+      });
     }
   };
 
@@ -160,7 +170,7 @@ export function ExportPanel({
         {busy ? 'Generating PDF…' : 'Generate print-ready PDF'}
       </Button>
 
-      {error && <WarningsList warnings={[]} extra={[{ level: 'warning', message: error }]} />}
+      {error && <WarningsList warnings={[]} extra={[error]} />}
 
       {results.length > 0 && !busy && (
         <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">

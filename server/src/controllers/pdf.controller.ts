@@ -27,8 +27,10 @@ function readConfig(body: unknown): LayoutConfig {
   const parsed = layoutConfigSchema.safeParse(body);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
+    const field = first?.path.join('.') || undefined;
     throw badRequest(
-      first ? `Layout setting "${first.path.join('.')}" is not valid: ${first.message}` : 'Invalid layout settings.',
+      first ? `Layout setting "${field}" is not valid: ${first.message}` : 'Invalid layout settings.',
+      field ? { field } : undefined,
     );
   }
   return parsed.data as LayoutConfig;

@@ -10,11 +10,13 @@ import type {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly field?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, field?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -53,21 +55,29 @@ async function parse<T>(res: Response): Promise<T> {
     body = null;
   }
   if (!res.ok) {
-    throw new ApiError(readErrorMessage(body) ?? `The local server replied with ${res.status}.`, res.status);
+    const parsed = readErrorDetail(body);
+    throw new ApiError(parsed.message ?? `The local server replied with ${res.status}.`, res.status, parsed.field);
   }
   return body as T;
 }
 
-/** The server answers failures as `{ error: { code, message } }`; older replies use a plain string. */
-function readErrorMessage(body: unknown): string | null {
-  if (!body || typeof body !== 'object' || !('error' in body)) return null;
+/** The server answers failures as `{ error: { code, message, details } }`; older replies use a plain string. */
+function readErrorDetail(body: unknown): { message: string | null; field?: string } {
+  if (!body || typeof body !== 'object' || !('error' in body)) return { message: null };
   const error = (body as { error: unknown }).error;
-  if (typeof error === 'string') return error;
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message: unknown }).message;
-    if (typeof message === 'string') return message;
+  if (typeof error === 'string') return { message: error };
+  if (error && typeof error === 'object') {
+    const message = 'message' in error && typeof (error as { message: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : null;
+    const details = 'details' in error ? (error as { details: unknown }).details : null;
+    const field =
+      details && typeof details === 'object' && 'field' in details && typeof (details as { field: unknown }).field === 'string'
+        ? (details as { field: string }).field
+        : undefined;
+    return { message, field };
   }
-  return null;
+  return { message: null };
 }
 
 export async function fetchMeta(): Promise<ServerMeta> {

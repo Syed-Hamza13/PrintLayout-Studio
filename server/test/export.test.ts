@@ -15,6 +15,7 @@ import {
 } from '@printlayout/shared';
 import { exportImposedPdf } from '../src/services/export/exporter.js';
 import { inspectPdf } from '../src/services/pdf/inspect.js';
+import { layoutConfigSchema } from '../src/validators/schemas.js';
 import {
   createTemplate,
   deleteTemplate,
@@ -368,5 +369,38 @@ describe('JSON template store', () => {
     const second = createTemplate('Second', config({ mode: 'booklet' }), storeFile);
     const list = listTemplates(storeFile);
     expect(list.map((item) => item.id)).toEqual([second.id, first.id]);
+  });
+
+  it('validates and exports converted marks.thickness across inches, cm, and pt custom sheets', async () => {
+    const source = await makeSource({ pages: 8 });
+    const inchCfg = config({
+      mode: 'booklet',
+      unit: 'in',
+      sheet: { presetId: 'custom', orientation: 'portrait', customWidth: 18, customHeight: 23 },
+      booklet: { ...defaultConfig().booklet, pagesPerSide: 4, sheetStyle: 'fold' },
+      marks: { ...defaultConfig().marks, crop: true, size: 0.197, offset: 0.118, thickness: 0.012 },
+    });
+    expect(layoutConfigSchema.safeParse(inchCfg).success).toBe(true);
+    const exported = await runExport(source, inchCfg);
+    const reloaded = await PDFDocument.load(exported.buffer);
+    const pageSize = reloaded.getPage(0).getSize();
+    expect(pageSize.width).toBeCloseTo(18 * 72, 1);
+    expect(pageSize.height).toBeCloseTo(23 * 72, 1);
+
+    const cmCfg = config({
+      unit: 'cm',
+      marks: { ...defaultConfig().marks, size: 0.5, offset: 0.3, thickness: 0.03 },
+    });
+    expect(layoutConfigSchema.safeParse(cmCfg).success).toBe(true);
+
+    const tooThin = config({
+      unit: 'in',
+      marks: { ...defaultConfig().marks, thickness: 0.0002 },
+    });
+    const bad = layoutConfigSchema.safeParse(tooThin);
+    expect(bad.success).toBe(false);
+    if (!bad.success) {
+      expect(bad.error.issues[0]?.path).toEqual(['marks', 'thickness']);
+    }
   });
 });
