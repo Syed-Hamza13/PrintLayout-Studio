@@ -70,25 +70,32 @@ export function AboutDialog({ open, onClose }: Props) {
   useEffect(() => {
     if (!restarting) return;
     let active = true;
-    const poll = window.setInterval(async () => {
+    let poll: number | null = null;
+    // Wait until the old process exits cleanly before polling for the newly updated server.
+    const startDelay = window.setTimeout(() => {
       if (!active) return;
-      const up = await pingServerHealth();
-      if (up && active) {
-        window.clearInterval(poll);
-        window.location.reload();
-      }
-    }, 850);
+      poll = window.setInterval(async () => {
+        if (!active) return;
+        const up = await pingServerHealth();
+        if (up && active) {
+          if (poll !== null) window.clearInterval(poll);
+          window.location.reload();
+        }
+      }, 850);
+    }, 1800);
     const timeout = window.setTimeout(() => {
       if (active) {
-        window.clearInterval(poll);
+        window.clearTimeout(startDelay);
+        if (poll !== null) window.clearInterval(poll);
         setRestarting(false);
         setApplyingUpdate(false);
         setUpdateError('Restart took too long. Please refresh the browser or reopen the app.');
       }
-    }, 35_000);
+    }, 45_000);
     return () => {
       active = false;
-      window.clearInterval(poll);
+      window.clearTimeout(startDelay);
+      if (poll !== null) window.clearInterval(poll);
       window.clearTimeout(timeout);
     };
   }, [restarting]);

@@ -460,25 +460,46 @@ async function applyPackagedWindowsUpdate(status: UpdateStatus, assetUrl: string
 
   const installDir = dirname(REPO_ROOT);
   const psPath = join(updateDir, 'apply-update.ps1');
+  const logPath = join(ENV.tmpDir, 'update.log');
   const script = `
 param(
   [int]$ServerPid,
   [string]$SourceDir,
   [string]$InstallDir,
-  [string]$CleanupDir
+  [string]$CleanupDir,
+  [string]$LogPath
 )
 $ErrorActionPreference = 'Continue'
-Start-Sleep -Milliseconds 900
+function Write-Log([string]$msg) {
+  try { "$(Get-Date -Format 'HH:mm:ss') $msg" | Add-Content -Path $LogPath } catch {}
+}
+function Copy-WithRetry([string]$src, [string]$dst) {
+  for ($try = 0; $try -lt 8; $try++) {
+    try {
+      Copy-Item -Force $src $dst -ErrorAction Stop
+      return $true
+    } catch {
+      Start-Sleep -Milliseconds 300
+    }
+  }
+  Write-Log "Failed to copy $src -> $dst"
+  return $false
+}
+
+Write-Log "Updater started (PID=$ServerPid, InstallDir=$InstallDir)"
+Start-Sleep -Milliseconds 800
 
 for ($i = 0; $i -lt 25; $i++) {
   $srv = Get-Process -Id $ServerPid -ErrorAction SilentlyContinue
   $tray = Get-Process -Name 'PrintLayout-Studio' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
-  if (-not $srv -and -not $tray) { break }
-  if ($i -gt 10) {
+  $nodes = Get-Process -Name 'node' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
+  if (-not $srv -and -not $tray -and -not $nodes) { break }
+  if ($i -gt 6) {
     if ($srv) { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    foreach ($n in $nodes) { Stop-Process -Id $n.Id -Force -ErrorAction SilentlyContinue }
     foreach ($t in $tray) { Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue }
   }
-  Start-Sleep -Milliseconds 300
+  Start-Sleep -Milliseconds 250
 }
 
 $dstRuntime = Join-Path $InstallDir 'runtime'
@@ -491,45 +512,39 @@ Copy-Item -Recurse -Force (Join-Path $srcRuntime 'client') $dstClient
 
 foreach ($file in @('server.cjs', 'build-info.json', 'app.ico', 'node.exe')) {
   $s = Join-Path $srcRuntime $file
-  if (Test-Path $s) { Copy-Item -Force $s (Join-Path $dstRuntime $file) -ErrorAction SilentlyContinue }
+  if (Test-Path $s) { Copy-WithRetry $s (Join-Path $dstRuntime $file) | Out-Null }
 }
 
 foreach ($top in @('PrintLayout-Studio.exe', 'Start PrintLayout Studio.bat', 'README.txt')) {
   $s = Join-Path $SourceDir $top
-  if (Test-Path $s) { Copy-Item -Force $s (Join-Path $InstallDir $top) -ErrorAction SilentlyContinue }
+  if (Test-Path $s) { Copy-WithRetry $s (Join-Path $InstallDir $top) | Out-Null }
 }
 
 $exe = Join-Path $InstallDir 'PrintLayout-Studio.exe'
 if (Test-Path $exe) {
+  Write-Log "Launching $exe --no-browser"
   Start-Process -FilePath $exe -ArgumentList '--no-browser' -WorkingDirectory $InstallDir
 } else {
+  Write-Log "Launching node server.cjs"
   Start-Process -FilePath (Join-Path $dstRuntime 'node.exe') -ArgumentList (Join-Path $dstRuntime 'server.cjs') -WorkingDirectory $InstallDir -WindowStyle Hidden
 }
 
 Start-Sleep -Seconds 2
 Remove-Item -Recurse -Force $CleanupDir -ErrorAction SilentlyContinue
+Write-Log "Updater completed."
 `;
   writeFileSync(psPath, script.trimStart(), 'utf8');
 
+  // Spawning powershell.exe directly with Node detached:true hangs PowerShell console init on Windows.
+  // Launching via cmd.exe /c start /b + -EncodedCommand avoids both console-init hangs and path-quoting issues.
+  const psExe = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const q = (val: string) => `'${val.replace(/'/g, "''")}'`;
+  const psInvoke = `& ${q(psPath)} -ServerPid ${process.pid} -SourceDir ${q(candidateRoot)} -InstallDir ${q(installDir)} -CleanupDir ${q(updateDir)} -LogPath ${q(logPath)}`;
+  const encoded = Buffer.from(psInvoke, 'utf16le').toString('base64');
+
   const child = spawn(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-WindowStyle',
-      'Hidden',
-      '-File',
-      psPath,
-      '-ServerPid',
-      String(process.pid),
-      '-SourceDir',
-      candidateRoot,
-      '-InstallDir',
-      installDir,
-      '-CleanupDir',
-      updateDir,
-    ],
+    'cmd.exe',
+    ['/d', '/c', 'start', '/b', '', psExe, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
     {
       detached: true,
       stdio: 'ignore',
