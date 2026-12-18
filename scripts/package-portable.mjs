@@ -203,6 +203,7 @@ namespace PrintLayoutPortable {
 
     [STAThread]
     static int Main(string[] args) {
+      bool skipBrowser = Array.Exists(args, a => a == "--no-browser");
       Application.EnableVisualStyles();
       Application.SetCompatibleTextRenderingDefault(false);
 
@@ -359,13 +360,15 @@ namespace PrintLayoutPortable {
         try { hostForm.BeginInvoke(new Action(() => Application.Exit())); } catch { }
       };
 
-      OpenBrowser(activeUrl);
-      trayIcon.ShowBalloonTip(
-        3500,
-        "PrintLayout Studio is running",
-        "Running quietly in the background (" + activeUrl + "). Right-click this tray icon to stop it.",
-        ToolTipIcon.Info
-      );
+      if (!skipBrowser) {
+        OpenBrowser(activeUrl);
+        trayIcon.ShowBalloonTip(
+          3500,
+          "PrintLayout Studio is running",
+          "Running quietly in the background (" + activeUrl + "). Right-click this tray icon to stop it.",
+          ToolTipIcon.Info
+        );
+      }
 
       Application.Run(hostForm);
       return 0;
@@ -482,6 +485,24 @@ const cscArgs = [
 if (existsSync(icoPath)) cscArgs.push(`/win32icon:${icoPath}`);
 cscArgs.push(csPath);
 execFileSync(cscPath, cscArgs, { stdio: 'inherit' });
+
+const buildMeta = (() => {
+  let commit = process.env.GITHUB_SHA || null;
+  if (!commit) {
+    try {
+      commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() || null;
+    } catch {
+      commit = null;
+    }
+  }
+  return {
+    version: appVersion,
+    commit,
+    shortCommit: commit ? commit.slice(0, 7) : null,
+    builtAt: new Date().toISOString(),
+  };
+})();
+writeFileSync(join(runtimeDir, 'build-info.json'), JSON.stringify(buildMeta, null, 2) + '\n', 'utf8');
 
 writeFileSync(join(outDir, 'portable.flag'), 'portable\r\n', 'utf8');
 writeFileSync(join(outDir, 'Start PrintLayout Studio.bat'), BAT_LAUNCHER.replace(/\n/g, '\r\n'), 'utf8');

@@ -1,4 +1,16 @@
-import { Github, Lightbulb, Mail, ShieldCheck, SquareArrowOutUpRight, SquareCheckBig } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  Github,
+  Lightbulb,
+  LoaderCircle,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  SquareArrowOutUpRight,
+  SquareCheckBig,
+} from 'lucide-react';
 import {
   APP_DESCRIPTION,
   APP_NAME,
@@ -16,9 +28,16 @@ import {
   IDEA_CREDITS_NAME,
   ISSUES_URL,
   LICENSE_HEADER,
+  RELEASES_URL,
   REPO_URL,
   SOURCE_BROWSER_URL,
 } from '@printlayout/shared';
+import {
+  applyAppUpdate,
+  checkAppUpdates,
+  pingServerHealth,
+  type UpdateStatusResponse,
+} from '../../services/api';
 import { AppLogo } from '../common/AppLogo';
 import { Badge, Button, Modal } from '../common/ui';
 
@@ -36,6 +55,76 @@ const FEATURES = [
 ];
 
 export function AboutDialog({ open, onClose }: Props) {
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatusResponse | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!restarting) return;
+    let active = true;
+    // Wait briefly for the old process to exit cleanly, then poll until the updated server is up.
+    const poll = window.setInterval(async () => {
+      if (!active) return;
+      const up = await pingServerHealth();
+      if (up && active) {
+        window.clearInterval(poll);
+        window.location.reload();
+      }
+    }, 850);
+    const timeout = window.setTimeout(() => {
+      if (active) {
+        window.clearInterval(poll);
+        setRestarting(false);
+        setApplyingUpdate(false);
+        setUpdateError('Server took too long to restart. Refresh this browser tab or reopen PrintLayout Studio.');
+      }
+    }, 35_000);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.clearTimeout(timeout);
+    };
+  }, [restarting]);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    setUpdateNotice(null);
+    try {
+      const status = await checkAppUpdates();
+      setUpdateStatus(status);
+      if (status.error) setUpdateError(status.error);
+    } catch (cause) {
+      setUpdateError(cause instanceof Error ? cause.message : 'Unable to check for updates.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    setApplyingUpdate(true);
+    setUpdateError(null);
+    setUpdateNotice(null);
+    try {
+      const result = await applyAppUpdate();
+      setUpdateNotice(result.message);
+      if (result.status === 'restarting') {
+        setRestarting(true);
+      } else {
+        setApplyingUpdate(false);
+        if (result.status === 'updated') {
+          await handleCheckUpdates();
+        }
+      }
+    } catch (cause) {
+      setApplyingUpdate(false);
+      setUpdateError(cause instanceof Error ? cause.message : 'Update failed.');
+    }
+  };
+
   return (
     <Modal
       open={open}
@@ -77,6 +166,117 @@ export function AboutDialog({ open, onClose }: Props) {
         <section className="space-y-1.5">
           <h4 className="field-label">Overview</h4>
           <p className="text-sm leading-relaxed text-ink-700">{APP_DESCRIPTION}</p>
+        </section>
+
+        <section className="space-y-2.5 rounded-xl border border-ink-200 bg-ink-50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="field-label">Updates (from GitHub main)</h4>
+              <p className="mt-0.5 text-xs text-ink-600">
+                Installed: <strong>v{updateStatus?.currentVersion ?? APP_VERSION}</strong>
+                {updateStatus?.shortCommit ? ` · build ${updateStatus.shortCommit}` : ''}
+                {updateStatus?.mode === 'source' ? ' (source)' : ''}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => void handleCheckUpdates()}
+              disabled={checkingUpdate || applyingUpdate || restarting}
+            >
+              <RefreshCw size={13} className={checkingUpdate ? 'animate-spin' : ''} />
+              {checkingUpdate ? 'Checking…' : 'Check for updates'}
+            </Button>
+          </div>
+
+          {updateError && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {updateError}{' '}
+              <a
+                href={updateStatus?.releaseUrl ?? RELEASES_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold underline"
+              >
+                Open Releases →
+              </a>
+            </div>
+          )}
+
+          {updateStatus && !updateStatus.error && !updateStatus.updateAvailable && !restarting && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <CheckCircle2 size={14} className="text-emerald-600" />
+                Up to date with latest <code className="font-semibold">main</code>
+                {updateStatus.latestShortCommit ? ` (${updateStatus.latestShortCommit})` : ''}
+              </span>
+              {updateStatus.latestCommitMessage && (
+                <span className="truncate text-[11px] text-emerald-800">{updateStatus.latestCommitMessage}</span>
+              )}
+            </div>
+          )}
+
+          {updateStatus && updateStatus.updateAvailable && updateStatus.buildPending && !restarting && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <p className="font-semibold">
+                New update found on <code>main</code> ({updateStatus.latestShortCommit ?? updateStatus.latestVersion})
+              </p>
+              {updateStatus.latestCommitMessage && (
+                <p className="mt-0.5 text-amber-800">{updateStatus.latestCommitMessage}</p>
+              )}
+              <p className="mt-1 text-[11px] text-amber-800">
+                Windows installer/portable archive is currently compiling on GitHub Actions (~2 min). Click{' '}
+                <strong>Check for updates</strong> again in a moment.
+              </p>
+            </div>
+          )}
+
+          {updateStatus && updateStatus.updateAvailable && !updateStatus.buildPending && !restarting && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5">
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="font-semibold text-brand-900">
+                  Update available: v{updateStatus.latestVersion}
+                  {updateStatus.latestShortCommit ? ` (${updateStatus.latestShortCommit})` : ''}
+                </p>
+                {updateStatus.latestCommitMessage && (
+                  <p className="mt-0.5 truncate text-brand-800">{updateStatus.latestCommitMessage}</p>
+                )}
+              </div>
+              {updateStatus.canAutoUpdate ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleApplyUpdate()}
+                  disabled={applyingUpdate}
+                >
+                  {applyingUpdate ? <LoaderCircle size={13} className="animate-spin" /> : <Download size={13} />}
+                  {applyingUpdate ? 'Downloading & installing…' : 'Update now'}
+                </Button>
+              ) : (
+                <a
+                  href={updateStatus.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
+                >
+                  Download update →
+                </a>
+              )}
+            </div>
+          )}
+
+          {(restarting || updateNotice) && !updateError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs text-brand-900">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                {restarting && <LoaderCircle size={14} className="animate-spin text-brand-600" />}
+                {updateNotice ?? 'Restarting PrintLayout Studio with the update…'}
+              </span>
+              {!restarting && (
+                <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                  Reload page
+                </Button>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="space-y-2">

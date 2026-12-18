@@ -2,6 +2,8 @@ name: Release Portable & Installer Windows Builds
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -10,6 +12,10 @@ on:
         description: 'Release tag (e.g. v1.0.0)'
         required: true
         default: 'v1.0.0'
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -97,40 +103,56 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_PATH: ${{ github.ref }}
         run: |
           $setupExe = "dist/PrintLayout-Studio-Setup.exe"
           $portableZip = "dist/PrintLayout-Studio-Portable.zip"
           if (-not (Test-Path $setupExe)) { throw "Missing $setupExe" }
           if (-not (Test-Path $portableZip)) { throw "Missing $portableZip" }
 
+          if ($env:EVENT_NAME -eq 'workflow_dispatch' -and -not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $tagName = $env:INPUT_TAG
+          } elseif ($env:REF_PATH -like 'refs/tags/*') {
+            $tagName = $env:REF_NAME
+          } else {
+            $pkgVer = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+            $tagName = "v$pkgVer"
+          }
+
           $exists = $false
           try {
-            gh release view $env:TAG_NAME | Out-Null
+            gh release view $tagName | Out-Null
             if ($LASTEXITCODE -eq 0) { $exists = $true }
           } catch {
             $exists = $false
           }
 
-          $notesLines = @(
-            "## Downloads for PrintLayout Studio $env:TAG_NAME",
-            "",
-            "### 1. Windows Setup Installer (Recommended)",
-            "- Download **PrintLayout-Studio-Setup.exe** below and run the installer.",
-            "- Adds Desktop & Start Menu shortcuts and bundles Node.js offline (no extra dependencies needed).",
-            "",
-            "### 2. Windows Portable Folder (No Installation)",
-            "- Download **PrintLayout-Studio-Portable.zip**, extract the folder anywhere (PC or USB), and run **PrintLayout-Studio.exe**.",
-            "- Keeps your templates portable in data\templates.json.",
-            "",
-            "### 3. Source Code",
-            "- Download the **Source code (zip)** or **Source code (tar.gz)** archives attached below, or clone main and run npm install then npm run dev."
-          )
-          $notes = $notesLines -join "`n"
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          @(
+            "## Downloads for PrintLayout Studio $tagName"
+            ""
+            "### 1. Windows Setup Installer (Recommended)"
+            "- Download **PrintLayout-Studio-Setup.exe** below and run the installer."
+            "- Adds Desktop & Start Menu shortcuts and bundles Node.js offline (no extra dependencies needed)."
+            ""
+            "### 2. Windows Portable Folder (No Installation)"
+            "- Download **PrintLayout-Studio-Portable.zip**, extract the folder anywhere (PC or USB), and run **PrintLayout-Studio.exe**."
+            "- Keeps your templates portable in ``data\templates.json``."
+            ""
+            "### 3. Source Code"
+            "- Download the **Source code (zip)** or **Source code (tar.gz)** archives attached below, or clone ``main`` and run ``npm install`` then ``npm run dev``."
+          ) | Set-Content -Path $notesFile -Encoding UTF8
 
+          $title = "PrintLayout Studio $tagName - Windows Setup, Portable Folder & Source"
           if ($exists) {
-            gh release upload $env:TAG_NAME $setupExe $portableZip --clobber
-            gh release edit $env:TAG_NAME --title "PrintLayout Studio $env:TAG_NAME - Windows Setup, Portable Folder & Source" --notes $notes
+            gh release upload $tagName $setupExe $portableZip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+            gh release edit $tagName --draft=false --latest --title $title --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE" }
           } else {
-            gh release create $env:TAG_NAME $setupExe $portableZip --title "PrintLayout Studio $env:TAG_NAME - Windows Setup, Portable Folder & Source" --notes $notes
+            gh release create $tagName $setupExe $portableZip --latest --title $title --notes-file $notesFile --target main
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
           }

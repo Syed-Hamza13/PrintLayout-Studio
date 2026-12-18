@@ -84,6 +84,53 @@ export async function fetchMeta(): Promise<ServerMeta> {
   return parse<ServerMeta>(await fetch('/api/meta'));
 }
 
+export interface UpdateStatusResponse {
+  mode: 'packaged' | 'source';
+  currentVersion: string;
+  currentCommit: string | null;
+  shortCommit: string | null;
+  builtAt: string | null;
+  latestVersion: string;
+  latestCommit: string | null;
+  latestShortCommit: string | null;
+  latestCommitMessage: string | null;
+  latestCommitDate: string | null;
+  updateAvailable: boolean;
+  buildPending: boolean;
+  canAutoUpdate: boolean;
+  releaseUrl: string;
+  checkedAt: string;
+  error?: string;
+}
+
+export interface ApplyUpdateResponse {
+  status: 'updated' | 'restarting' | 'up-to-date';
+  mode: 'packaged' | 'source';
+  message: string;
+  latestCommit?: string | null;
+  latestVersion?: string;
+}
+
+export async function checkAppUpdates(): Promise<UpdateStatusResponse> {
+  const res = await fetch('/api/update/status');
+  const body = await parse<{ update: UpdateStatusResponse }>(res);
+  return body.update;
+}
+
+export async function applyAppUpdate(): Promise<ApplyUpdateResponse> {
+  const res = await fetch('/api/update/apply', { method: 'POST' });
+  return parse<ApplyUpdateResponse>(res);
+}
+
+export async function pingServerHealth(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function uploadPdf(file: File): Promise<DocumentInfo> {
   const form = new FormData();
   form.append('file', file, file.name);

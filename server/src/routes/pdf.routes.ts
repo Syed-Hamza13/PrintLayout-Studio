@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import * as ctrl from '../controllers/pdf.controller.js';
 import * as tplCtrl from '../controllers/template.controller.js';
+import * as updCtrl from '../controllers/update.controller.js';
 import { pdfUpload } from '../middleware/upload.js';
 
 type AsyncHandler = (req: Request, res: Response) => Promise<unknown>;
@@ -25,4 +26,6 @@ pdfRouter.get('/templates', tplCtrl.getTemplates);
 pdfRouter.post('/templates', tplCtrl.postTemplate);
 pdfRouter.put('/templates/:templateId', tplCtrl.putTemplate);
 pdfRouter.delete('/templates/:templateId', tplCtrl.removeTemplate);
+pdfRouter.get('/update/status', wrap(updCtrl.getUpdateStatus));
+pdfRouter.post('/update/apply', wrap(updCtrl.postApplyUpdate));
 pdfRouter.get('/meta', ctrl.meta);
