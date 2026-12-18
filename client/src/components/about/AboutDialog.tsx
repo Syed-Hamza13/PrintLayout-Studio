@@ -56,6 +56,7 @@ const FEATURES = [
 
 export function AboutDialog({ open, onClose }: Props) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [confirmingUpdate, setConfirmingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusResponse | null>(null);
@@ -63,9 +64,12 @@ export function AboutDialog({ open, onClose }: Props) {
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!open) setConfirmingUpdate(false);
+  }, [open]);
+
+  useEffect(() => {
     if (!restarting) return;
     let active = true;
-    // Wait briefly for the old process to exit cleanly, then poll until the updated server is up.
     const poll = window.setInterval(async () => {
       if (!active) return;
       const up = await pingServerHealth();
@@ -79,7 +83,7 @@ export function AboutDialog({ open, onClose }: Props) {
         window.clearInterval(poll);
         setRestarting(false);
         setApplyingUpdate(false);
-        setUpdateError('Server took too long to restart. Refresh this browser tab or reopen PrintLayout Studio.');
+        setUpdateError('Restart took too long. Please refresh the browser or reopen the app.');
       }
     }, 35_000);
     return () => {
@@ -91,20 +95,22 @@ export function AboutDialog({ open, onClose }: Props) {
 
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
+    setConfirmingUpdate(false);
     setUpdateError(null);
     setUpdateNotice(null);
     try {
       const status = await checkAppUpdates();
       setUpdateStatus(status);
-      if (status.error) setUpdateError(status.error);
-    } catch (cause) {
-      setUpdateError(cause instanceof Error ? cause.message : 'Unable to check for updates.');
+      if (status.error) setUpdateError('Could not check for updates right now. Check your internet connection.');
+    } catch {
+      setUpdateError('Could not check for updates right now. Check your internet connection.');
     } finally {
       setCheckingUpdate(false);
     }
   };
 
   const handleApplyUpdate = async () => {
+    setConfirmingUpdate(false);
     setApplyingUpdate(true);
     setUpdateError(null);
     setUpdateNotice(null);
@@ -121,9 +127,19 @@ export function AboutDialog({ open, onClose }: Props) {
       }
     } catch (cause) {
       setApplyingUpdate(false);
-      setUpdateError(cause instanceof Error ? cause.message : 'Update failed.');
+      setUpdateError(cause instanceof Error ? cause.message : 'Update could not be installed.');
     }
   };
+
+  const currentVer = updateStatus?.currentVersion ?? APP_VERSION;
+  const latestVer = updateStatus?.latestVersion ?? currentVer;
+  const versionDiffers = latestVer !== currentVer;
+  const updateSummaryLabel = versionDiffers
+    ? `Update available: v${currentVer} → v${latestVer}`
+    : `New update available (v${latestVer})`;
+  const confirmPrompt = versionDiffers
+    ? `Do you want to update PrintLayout Studio from v${currentVer} to v${latestVer}?`
+    : `Do you want to install the latest update for v${latestVer}?`;
 
   return (
     <Modal
@@ -171,11 +187,9 @@ export function AboutDialog({ open, onClose }: Props) {
         <section className="space-y-2.5 rounded-xl border border-ink-200 bg-ink-50 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="field-label">Updates (from GitHub main)</h4>
+              <h4 className="field-label">Updates</h4>
               <p className="mt-0.5 text-xs text-ink-600">
-                Installed: <strong>v{updateStatus?.currentVersion ?? APP_VERSION}</strong>
-                {updateStatus?.shortCommit ? ` · build ${updateStatus.shortCommit}` : ''}
-                {updateStatus?.mode === 'source' ? ' (source)' : ''}
+                Current version: <strong>v{currentVer}</strong>
               </p>
             </div>
             <Button
@@ -197,69 +211,73 @@ export function AboutDialog({ open, onClose }: Props) {
                 rel="noreferrer"
                 className="font-semibold underline"
               >
-                Open Releases →
+                Download manually →
               </a>
             </div>
           )}
 
           {updateStatus && !updateStatus.error && !updateStatus.updateAvailable && !restarting && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 size={14} className="text-emerald-600" />
-                Up to date with latest <code className="font-semibold">main</code>
-                {updateStatus.latestShortCommit ? ` (${updateStatus.latestShortCommit})` : ''}
-              </span>
-              {updateStatus.latestCommitMessage && (
-                <span className="truncate text-[11px] text-emerald-800">{updateStatus.latestCommitMessage}</span>
-              )}
+            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+              <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
+              <span>Up to date (v{currentVer})</span>
             </div>
           )}
 
           {updateStatus && updateStatus.updateAvailable && updateStatus.buildPending && !restarting && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <p className="font-semibold">
-                New update found on <code>main</code> ({updateStatus.latestShortCommit ?? updateStatus.latestVersion})
-              </p>
-              {updateStatus.latestCommitMessage && (
-                <p className="mt-0.5 text-amber-800">{updateStatus.latestCommitMessage}</p>
-              )}
+              <p className="font-semibold">{updateSummaryLabel}</p>
               <p className="mt-1 text-[11px] text-amber-800">
-                Windows installer/portable archive is currently compiling on GitHub Actions (~2 min). Click{' '}
-                <strong>Check for updates</strong> again in a moment.
+                This update is currently being prepared. Please click <strong>Check for updates</strong> again in a
+                minute.
               </p>
             </div>
           )}
 
           {updateStatus && updateStatus.updateAvailable && !updateStatus.buildPending && !restarting && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5">
-              <div className="min-w-0 flex-1 text-xs">
-                <p className="font-semibold text-brand-900">
-                  Update available: v{updateStatus.latestVersion}
-                  {updateStatus.latestShortCommit ? ` (${updateStatus.latestShortCommit})` : ''}
-                </p>
-                {updateStatus.latestCommitMessage && (
-                  <p className="mt-0.5 truncate text-brand-800">{updateStatus.latestCommitMessage}</p>
+            <div className="space-y-2.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="font-semibold text-brand-900">{updateSummaryLabel}</p>
+                  <p className="mt-0.5 text-[11px] text-brand-800">
+                    Your templates and open PDF stay safe during the update.
+                  </p>
+                </div>
+                {!confirmingUpdate && (
+                  updateStatus.canAutoUpdate ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setConfirmingUpdate(true)}
+                      disabled={applyingUpdate}
+                    >
+                      {applyingUpdate ? <LoaderCircle size={13} className="animate-spin" /> : <Download size={13} />}
+                      {applyingUpdate ? 'Updating…' : 'Update now'}
+                    </Button>
+                  ) : (
+                    <a
+                      href={updateStatus.releaseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
+                    >
+                      Download update →
+                    </a>
+                  )
                 )}
               </div>
-              {updateStatus.canAutoUpdate ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleApplyUpdate()}
-                  disabled={applyingUpdate}
-                >
-                  {applyingUpdate ? <LoaderCircle size={13} className="animate-spin" /> : <Download size={13} />}
-                  {applyingUpdate ? 'Downloading & installing…' : 'Update now'}
-                </Button>
-              ) : (
-                <a
-                  href={updateStatus.releaseUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
-                >
-                  Download update →
-                </a>
+
+              {confirmingUpdate && !applyingUpdate && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs">
+                  <span className="font-medium text-ink-900">{confirmPrompt}</span>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" onClick={() => setConfirmingUpdate(false)}>
+                      Cancel
+                    </Button>
+                    <Button variant="primary" size="sm" onClick={() => void handleApplyUpdate()}>
+                      Yes, update
+                    </Button>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -268,7 +286,7 @@ export function AboutDialog({ open, onClose }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs text-brand-900">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 {restarting && <LoaderCircle size={14} className="animate-spin text-brand-600" />}
-                {updateNotice ?? 'Restarting PrintLayout Studio with the update…'}
+                {restarting ? 'Installing update and restarting PrintLayout Studio…' : updateNotice}
               </span>
               {!restarting && (
                 <Button size="sm" variant="primary" onClick={() => window.location.reload()}>

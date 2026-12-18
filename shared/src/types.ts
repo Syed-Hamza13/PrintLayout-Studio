@@ -89,7 +89,7 @@ export interface NupConfig {
 
 export type BookletSheetStyle = 'fold' | 'cut-nest';
 
-export type BookletPageAlignment = 'center' | 'spine';
+export type BookletPageAlignment = 'center' | 'horizontal' | 'vertical' | 'both' | 'spine';
 
 export interface BookletConfig {
   /** Pages per signature; must be a multiple of 4. `0` means auto-calculate. */
@@ -108,9 +108,11 @@ export interface BookletConfig {
    */
   sheetStyle: BookletSheetStyle;
   /**
-   * How pages narrower or shorter than a booklet cell sit inside it:
-   * - `'center'`: centered inside each cell (classic N-up look).
-   * - `'spine'`: pulled inward to meet at the center spine fold (and head fold on 4/8-up) with zero center gap.
+   * How pages sit relative to booklet fold lines:
+   * - `'center'`: centered inside each cell (uses Horizontal/Vertical gaps).
+   * - `'horizontal'`: pulls left & right pages together horizontally across the center spine (0 horizontal gap).
+   * - `'vertical'`: pulls top & bottom rows together vertically across the horizontal head fold (0 vertical gap).
+   * - `'both'` (or `'spine'`): joins both horizontally and vertically at the center fold lines.
    */
   pageAlignment?: BookletPageAlignment;
   binding: 'left' | 'right';

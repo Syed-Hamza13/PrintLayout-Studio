@@ -126,25 +126,43 @@ export function BookletPanel({ config, setBooklet, setCreep, selectedPageCount }
 
       <Segmented<BookletPageAlignment>
         label="Page alignment on fold"
-        value={booklet.pageAlignment ?? 'center'}
+        value={booklet.pageAlignment === 'spine' ? 'both' : (booklet.pageAlignment ?? 'center')}
         onChange={(pageAlignment) => setBooklet({ pageAlignment })}
         options={[
           {
             value: 'center',
-            label: 'Center of cell',
-            title: 'Centers each page in its grid box (normal spacing when page fits the sheet shape).',
+            label: 'Center',
+            title: 'Centers each page in its grid box with Horizontal/Vertical gaps.',
           },
           {
-            value: 'spine',
-            label: 'Meet at center fold',
-            title: 'Pulls narrow/slim book pages inward to touch the center fold line instead of leaving an empty gap in the middle.',
+            value: 'horizontal',
+            label: 'Horizontal',
+            title: 'Joins left and right pages horizontally along the center vertical spine line (0 horizontal gap).',
+          },
+          {
+            value: 'vertical',
+            label: 'Vertical',
+            title: 'Joins top and bottom rows vertically along the center horizontal fold line (0 vertical gap).',
+          },
+          {
+            value: 'both',
+            label: 'Both',
+            title: 'Joins pages both horizontally and vertically right at the center fold lines.',
           },
         ]}
-        hint={
-          (booklet.pageAlignment ?? 'center') === 'spine'
-            ? 'Slim/narrow pages are pulled inward to meet at the center fold line — outer blank edges can be trimmed after folding. Set Horizontal gap to 0 in Margins if you want zero spine gap.'
-            : 'Pages stay centered inside each cell. Switch to "Meet at center fold" for slim/narrow books so pages do not leave extra space along the fold line.'
-        }
+        hint={(() => {
+          const mode = booklet.pageAlignment === 'spine' ? 'both' : (booklet.pageAlignment ?? 'center');
+          if (mode === 'horizontal') {
+            return 'Facing left & right pages stick together horizontally across the center fold (zero horizontal gap).';
+          }
+          if (mode === 'vertical') {
+            return 'Top & bottom rows stick together vertically across the horizontal fold (zero vertical gap).';
+          }
+          if (mode === 'both') {
+            return 'Pages stick together both horizontally and vertically right at the center fold lines with zero gap.';
+          }
+          return 'Pages stay centered inside each cell. Choose Horizontal, Vertical, or Both to join pages tightly at the fold.';
+        })()}
       />
 
       <NumberField

@@ -564,4 +564,43 @@ describe('folded book preview leaves', () => {
     expect(bot[0].box.x + bot[0].box.width).toBeCloseTo(bot[1].box.x, 2);
     expect(bot[2].box.x + bot[2].box.width).toBeCloseTo(bot[3].box.x, 2);
   });
+
+  it('supports horizontal, vertical, and both center-fold joining even with default gaps', () => {
+    const shortDoc = {
+      documentId: 'short-doc',
+      fileName: 'short.pdf',
+      sizeBytes: 1024,
+      pageCount: 8,
+      pages: Array.from({ length: 8 }, (_, i) => ({
+        number: i + 1,
+        width: 500,
+        height: 400,
+        rotation: 0,
+      })),
+    };
+
+    const horizOnly = buildPlan(
+      shortDoc,
+      config({
+        spacing: { ...defaultConfig().spacing, gutterH: 10, gutterV: 10 },
+        booklet: booklet({ autoSignature: true, pagesPerSide: 4, sheetStyle: 'fold', pageAlignment: 'horizontal' }),
+      }),
+    );
+    const [hTL, hTR, hBL, hBR] = horizOnly.sheets[0].front.pages;
+    expect(hBL.box.x + hBL.box.width).toBeCloseTo(hBR.box.x, 2);
+    // Vertical gap remains in horizontal-only mode.
+    expect(hBL.box.y - (hTL.box.y + hTL.box.height)).toBeGreaterThan(8);
+    expect(hTR.box.y).toBeLessThan(hBR.box.y);
+
+    const bothAxes = buildPlan(
+      shortDoc,
+      config({
+        spacing: { ...defaultConfig().spacing, gutterH: 10, gutterV: 10 },
+        booklet: booklet({ autoSignature: true, pagesPerSide: 4, sheetStyle: 'fold', pageAlignment: 'both' }),
+      }),
+    );
+    const [bTL, _bTR, bBL, bBR] = bothAxes.sheets[0].front.pages;
+    expect(bBL.box.x + bBL.box.width).toBeCloseTo(bBR.box.x, 2);
+    expect(bTL.box.y + bTL.box.height).toBeCloseTo(bBL.box.y, 2);
+  });
 });

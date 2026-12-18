@@ -30,7 +30,7 @@ export const layoutConfigSchema = z.object({
     autoSignature: z.boolean(),
     pagesPerSide: z.number().int().refine((value) => [2, 4, 8, 16].includes(value)),
     sheetStyle: z.enum(['fold', 'cut-nest']).default('fold'),
-    pageAlignment: z.enum(['center', 'spine']).default('center'),
+    pageAlignment: z.enum(['center', 'horizontal', 'vertical', 'both', 'spine']).default('center'),
     binding: z.enum(['left', 'right']),
     includeBlankPages: z.boolean(),
     leadingBlank: z.boolean(),

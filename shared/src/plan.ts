@@ -264,9 +264,15 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
     }
   }
 
+  const alignMode = config.booklet.pageAlignment ?? 'center';
+  const foldedBooklet = isBooklet && isFoldedBooklet(config.booklet);
+  const joinH = isBooklet && (alignMode === 'horizontal' || alignMode === 'both' || alignMode === 'spine');
+  const joinV = isBooklet && (alignMode === 'vertical' || alignMode === 'both' || alignMode === 'spine');
+
   const centerGap = isBooklet
-    ? spacing.gutterH + spacing.bindingAllowance + spacing.innerGutter
+    ? (joinH ? 0 : spacing.gutterH) + spacing.bindingAllowance + spacing.innerGutter
     : spacing.gutterH;
+  const rowGap = joinV && foldedBooklet ? 0 : spacing.gutterV;
   const outerPad = isBooklet ? spacing.outerGutter : 0;
   const bindPad = isBooklet ? 0 : spacing.bindingAllowance;
 
@@ -301,7 +307,7 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
   }
 
   const cellWidth = Math.max(0.1, (blockWidth - (columns - 1) * centerGap) / columns);
-  const cellHeight = Math.max(0.1, (blockHeight - (rows - 1) * spacing.gutterV) / rows);
+  const cellHeight = Math.max(0.1, (blockHeight - (rows - 1) * rowGap) / rows);
 
   const formCells = forms.map((form) =>
     Array.from({ length: capacity }, (_, index) => {
@@ -312,15 +318,13 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
         column: position.columns,
         cell: {
           x: roundPoints(form.x + position.columns * (cellWidth + centerGap)),
-          y: roundPoints(form.y + position.rows * (cellHeight + spacing.gutterV)),
+          y: roundPoints(form.y + position.rows * (cellHeight + rowGap)),
           width: roundPoints(cellWidth),
           height: roundPoints(cellHeight),
         },
       };
     }),
   );
-
-  const foldedBooklet = isBooklet && isFoldedBooklet(config.booklet);
 
   const cutLines = buildCutLines({
     forms,
@@ -333,7 +337,7 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
     contentWidth,
     contentHeight,
     cellHeight,
-    gutterV: spacing.gutterV,
+    gutterV: rowGap,
     sectionStacking: isBooklet && rows > 1 && !foldedBooklet,
     sectionRows: rows,
   });
@@ -395,13 +399,13 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
             box.y = roundPoints(cell.y + (cell.y + cell.height - (box.y + box.height)));
           }
 
-          if (isBooklet && (config.booklet.pageAlignment ?? 'center') === 'spine') {
+          if (isBooklet) {
             const rowIndex = Math.floor(index / columns);
-            if (box.width <= cell.width) {
+            if (joinH && box.width <= cell.width) {
               // Even columns (0, 2) sit left of a spine fold and hug right; odd columns (1, 3) sit right and hug left.
               box.x = roundPoints(column % 2 === 0 ? cell.x + cell.width - box.width : cell.x);
             }
-            if (foldedBooklet && rows === 2 && box.height <= cell.height) {
+            if (joinV && foldedBooklet && rows === 2 && box.height <= cell.height) {
               // In 2-row folded quarto/octavo, row 0 (180°) and row 1 (0°) meet along the horizontal head fold.
               box.y = roundPoints(rowIndex === 0 ? cell.y + cell.height - box.height : cell.y);
             }
