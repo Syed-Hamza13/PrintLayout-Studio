@@ -33,6 +33,11 @@ const SCOPES: { value: ScopeChoice; label: string; title: string }[] = [
   { value: 'both-files', label: 'Two files', title: 'Download the fronts and the backs as separate PDFs.' },
 ];
 
+function isRoutineCornerNotice(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('blank page(s) were inserted') || lower.includes('double-sided printing is off');
+}
+
 export function ExportPanel({
   documentId,
   sourceFileName,
@@ -191,9 +196,12 @@ export function ExportPanel({
               </Button>
             </div>
           ))}
-          {results.some((job) => job.warnings.length > 0) && (
-            <WarningsList warnings={results.flatMap((job) => job.warnings)} />
-          )}
+          {(() => {
+            const exportWarnings = results
+              .flatMap((job) => job.warnings)
+              .filter((item) => !isRoutineCornerNotice(item.message));
+            return exportWarnings.length > 0 ? <WarningsList warnings={exportWarnings} /> : null;
+          })()}
         </div>
       )}
 
