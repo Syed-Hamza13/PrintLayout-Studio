@@ -7,6 +7,7 @@ import {
   isOctavoFoldBooklet,
   resolveSignatureSize,
   type BookletConfig,
+  type BookletPageAlignment,
   type BookletSheetStyle,
   type LayoutConfig,
 } from '@printlayout/shared';
@@ -121,6 +122,29 @@ export function BookletPanel({ config, setBooklet, setCreep, selectedPageCount }
           { value: 'right', label: 'Right bound', title: 'Right-to-left books: the mirrored layout.' },
         ]}
         hint="Right binding mirrors the spread, which is what Arabic or Hebrew booklets need."
+      />
+
+      <Segmented<BookletPageAlignment>
+        label="Page alignment on fold"
+        value={booklet.pageAlignment ?? 'center'}
+        onChange={(pageAlignment) => setBooklet({ pageAlignment })}
+        options={[
+          {
+            value: 'center',
+            label: 'Center of cell',
+            title: 'Centers each page in its grid box (normal spacing when page fits the sheet shape).',
+          },
+          {
+            value: 'spine',
+            label: 'Meet at center fold',
+            title: 'Pulls narrow/slim book pages inward to touch the center fold line instead of leaving an empty gap in the middle.',
+          },
+        ]}
+        hint={
+          (booklet.pageAlignment ?? 'center') === 'spine'
+            ? 'Slim/narrow pages are pulled inward to meet at the center fold line — outer blank edges can be trimmed after folding. Set Horizontal gap to 0 in Margins if you want zero spine gap.'
+            : 'Pages stay centered inside each cell. Switch to "Meet at center fold" for slim/narrow books so pages do not leave extra space along the fold line.'
+        }
       />
 
       <NumberField

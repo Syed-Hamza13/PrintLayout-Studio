@@ -395,6 +395,18 @@ export function buildPlan(document: DocumentInfo, config: LayoutConfig): Imposit
             box.y = roundPoints(cell.y + (cell.y + cell.height - (box.y + box.height)));
           }
 
+          if (isBooklet && (config.booklet.pageAlignment ?? 'center') === 'spine') {
+            const rowIndex = Math.floor(index / columns);
+            if (box.width <= cell.width) {
+              // Even columns (0, 2) sit left of a spine fold and hug right; odd columns (1, 3) sit right and hug left.
+              box.x = roundPoints(column % 2 === 0 ? cell.x + cell.width - box.width : cell.x);
+            }
+            if (foldedBooklet && rows === 2 && box.height <= cell.height) {
+              // In 2-row folded quarto/octavo, row 0 (180°) and row 1 (0°) meet along the horizontal head fold.
+              box.y = roundPoints(rowIndex === 0 ? cell.y + cell.height - box.height : cell.y);
+            }
+          }
+
           let creepOffset = 0;
           if (isBooklet && spacing.creep > 0) {
             creepOffset = slotIndexSign(column, columns) * spacing.creep * creepIndex;

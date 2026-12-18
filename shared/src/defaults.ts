@@ -49,6 +49,7 @@ export function defaultConfig(): LayoutConfig {
       autoSignature: true,
       pagesPerSide: 2,
       sheetStyle: 'fold',
+      pageAlignment: 'center',
       binding: 'left',
       includeBlankPages: true,
       leadingBlank: false,

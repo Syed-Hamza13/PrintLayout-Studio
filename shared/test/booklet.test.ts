@@ -513,4 +513,55 @@ describe('folded book preview leaves', () => {
     const rtlLeaves = buildFoldedBookLeaves(buildPlan(fakeDocument(8), rtl), rtl);
     expect(rtlLeaves.flatMap((l) => [l.recto.sourcePage, l.verso.sourcePage])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
+
+  it('aligns narrow slim pages at the center fold in spine mode vs centering in each cell', () => {
+    // Narrow/tall pages (e.g. 320 x 840 pt): fills height cleanly, narrower than cell width.
+    const slimDoc = {
+      documentId: 'slim-doc',
+      fileName: 'slim-book.pdf',
+      sizeBytes: 1024,
+      pageCount: 16,
+      pages: Array.from({ length: 16 }, (_, i) => ({
+        number: i + 1,
+        width: 320,
+        height: 840,
+        rotation: 0,
+      })),
+    };
+
+    const baseQuarto = config({
+      spacing: { ...defaultConfig().spacing, gutterH: 0, gutterV: 0 },
+      booklet: booklet({ autoSignature: true, pagesPerSide: 4, sheetStyle: 'fold', pageAlignment: 'center' }),
+    });
+    const centeredPlan = buildPlan(slimDoc, baseQuarto);
+    const [_cTL, _cTR, cBL, cBR] = centeredPlan.sheets[0].front.pages;
+    // In center mode, bottom-left's right edge stays strictly inside its cell, leaving a center gap.
+    expect(cBL.box.x + cBL.box.width).toBeLessThan(cBL.cell.x + cBL.cell.width - 5);
+    expect(cBR.box.x).toBeGreaterThan(cBR.cell.x + 5);
+
+    const spineQuarto = config({
+      spacing: { ...defaultConfig().spacing, gutterH: 0, gutterV: 0 },
+      booklet: booklet({ autoSignature: true, pagesPerSide: 4, sheetStyle: 'fold', pageAlignment: 'spine' }),
+    });
+    const spinePlan = buildPlan(slimDoc, spineQuarto);
+    const [sTL, sTR, sBL, sBR] = spinePlan.sheets[0].front.pages;
+    // Left column (0) hugs right edge; right column (1) hugs left edge -> 0 gap between facing pages.
+    expect(sTL.box.x + sTL.box.width).toBeCloseTo(sTL.cell.x + sTL.cell.width, 2);
+    expect(sTR.box.x).toBeCloseTo(sTR.cell.x, 2);
+    expect(sBL.box.x + sBL.box.width).toBeCloseTo(sBL.cell.x + sBL.cell.width, 2);
+    expect(sBR.box.x).toBeCloseTo(sBR.cell.x, 2);
+    expect(sBL.box.x + sBL.box.width).toBeCloseTo(sBR.box.x, 2);
+    expect(sTL.box.x + sTL.box.width).toBeCloseTo(sTR.box.x, 2);
+
+    // In 4x2 octavo, spreads are (col 0 | col 1) and (col 2 | col 3), so even cols hug right & odd cols hug left.
+    const octavoSpine = config({
+      sheet: { presetId: 'A4', orientation: 'landscape' },
+      spacing: { ...defaultConfig().spacing, gutterH: 0, gutterV: 0 },
+      booklet: booklet({ autoSignature: true, pagesPerSide: 8, sheetStyle: 'fold', pageAlignment: 'spine' }),
+    });
+    const octPlan = buildPlan(slimDoc, octavoSpine);
+    const bot = octPlan.sheets[0].front.pages.slice(4, 8);
+    expect(bot[0].box.x + bot[0].box.width).toBeCloseTo(bot[1].box.x, 2);
+    expect(bot[2].box.x + bot[2].box.width).toBeCloseTo(bot[3].box.x, 2);
+  });
 });
